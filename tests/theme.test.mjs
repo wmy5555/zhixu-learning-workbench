@@ -69,6 +69,18 @@ function contrast(first, second) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+test('the night segmented palette separates the selected fill from its track', async () => {
+  const styles = await readFile(new URL('../public/web/styles.css', import.meta.url), 'utf8');
+  const palette = await readFile(new URL('../public/web/cds/cds-theme.css', import.meta.url), 'utf8');
+  const night = styles.match(/\.dark \.segmented\s*\{([^}]+)\}/)?.[1] || '';
+  function swatch(part) {
+    const token = night.match(new RegExp('--cds-segmented-' + part + ':\\s*var\\((--cds-gray-\\d+)\\)'))?.[1];
+    assert.ok(token, 'Give the night segmented ' + part + ' an opaque palette color.');
+    return palette.match(new RegExp(token + ':\\s*(#[0-9a-f]{6})', 'i'))[1];
+  }
+  assert.ok(contrast(swatch('thumb'), swatch('track')) >= 3, 'The selected fill needs 3:1 contrast against the track.');
+});
+
 test('custom accents persist, reload, reset, and reject malformed values', () => {
   const values = new Map();
   const first = browser({ values });

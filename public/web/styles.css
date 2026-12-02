@@ -58,14 +58,17 @@ input[type="file"]:not(:disabled)::file-selector-button:active { background:var(
 input[type="file"]:disabled { cursor:default; opacity:.45; }
 input[type="file"]:disabled::file-selector-button { cursor:default; }
 .primary { text-decoration:none; }
-/* UI Moments · Copy Button. Keep the busy indicator out of the text flow. */
+/* UI Moments · Copy Button. Text keeps its size; the ring uses the button's own ink. */
 :is(.primary,.task-row .start) { position:relative; }
-:is(.primary,.task-row .start)[aria-busy="true"]::after {
-  position:absolute; inset-inline-end:3px; inset-block-start:3px; width:8px; height:8px;
-}
+button:is(.primary,.task-row .start)[aria-busy="true"] { cursor:wait; }
 @media (prefers-reduced-motion:no-preference) {
   :is(.primary,.task-row .start) { transition:transform 140ms var(--easing),background-color .18s var(--easing),color .18s var(--easing); }
   :is(.primary,.task-row .start):active:not(:disabled) { transform:scale(.985); transition:transform 80ms ease-out,background-color .18s var(--easing),color .18s var(--easing); }
+  button:is(.primary,.task-row .start)[aria-busy="true"] { -webkit-text-fill-color:transparent; opacity:1; }
+  button:is(.primary,.task-row .start)[aria-busy="true"] > * { opacity:0; }
+  button:is(.primary,.task-row .start)[aria-busy="true"]::after {
+    position:absolute; inset:0; margin:auto; width:14px; height:14px; box-sizing:border-box;
+  }
 }
 .secondary { display:inline-flex; align-items:center; gap:8px; padding:10px 16px; border-radius:8px; background:var(--soft); text-decoration:none; font-size:14px; border:1px solid var(--line); }
 .secondary:hover { background:var(--active); }
@@ -185,6 +188,10 @@ input[type="file"]:disabled::file-selector-button { cursor:default; }
 .capture-steps p { font-size:12px; color:var(--secondary); margin-top:7px; line-height:1.8; }
 .library-toolbar { display:flex; align-items:center; justify-content:space-between; gap:20px; border-bottom:1px solid var(--line); padding:0 0 23px; margin-bottom:28px; }
 .segmented { display:flex; align-items:center; padding:4px; border-radius:9px; gap:5px; background:var(--cds-segmented-track); width:fit-content; max-width:100%; }
+.dark .segmented {
+  --cds-segmented-track:var(--cds-gray-900);
+  --cds-segmented-thumb:var(--cds-gray-550);
+}
 .segmented button,.segmented label { padding:8px 16px; font-size:13px; color:var(--secondary); border:1px solid transparent; border-radius:6px; white-space:nowrap; cursor:pointer; }
 .segmented button[aria-pressed="true"],.segmented label:has(input:checked) { background-color:var(--cds-segmented-thumb); border-color:var(--line); color:var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
@@ -509,7 +516,12 @@ input[type="file"]:disabled::file-selector-button { cursor:default; }
   .article-prose blockquote { padding-left:17px; }
   .article-end { font-size:17px; }
 }
-@media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
+  button:active:not(:disabled) { transform:none; }
+  button:is(.primary,.task-row .start)[aria-busy="true"] { opacity:.7; }
+  button:is(.primary,.task-row .start)[aria-busy="true"]::after { content:none; }
+}
 
 /* Optional arrangement reason: hide the hint while typing. */
 dialog textarea[name="reason"]:focus::placeholder { color:transparent; }
