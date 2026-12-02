@@ -17,7 +17,7 @@ function turnHTML(turn, index) {
 
 function answerPanel(session, id, turns) {
   if (feedbackPending(session)) return `<div class="waiting-note"><span class="status-pulse" aria-hidden="true"></span><div><strong>你的回答已保存</strong><p>正在等待 AI 反馈，返回后会自动显示。可以离开，之后从学习记录继续。</p><div class="actions"><button type="button" class="text-button" data-refresh-feedback>查看最新反馈</button> ${link('处理动态 ↗','jobs','text-button')}${btn('结束本轮学习','finish','text-button',`data-id="${e(id)}" disabled title="收到反馈后即可结束"`)}</div></div></div>`;
-  if (session.status === 'completed') return `<div class="completion-note"><h2>这一次思考，已经留下来了。</h2><p>${e(session.completion?.reason||'学习记录已保存。')}</p>${completionHTML(session.completion)}${link('回到今天','today','text-button')}</div>`;
+  if (session.status === 'completed') return `<div class="completion-note"><h2 tabindex="-1">这一次思考，已经留下来了。</h2><p>${e(session.completion?.reason||'学习记录已保存。')}</p>${completionHTML(session.completion)}${link('回到今天','today','text-button')}</div>`;
   return `<form id="answer-form">${area('我的解释','answer',{placeholder:'不用完美。先写下此刻的理解，再找一个自己的例子。',required:true,rows:9})}<div class="answer-actions"><div class="answer-aids">${btn('需要一点提示','hint','text-button',`data-id="${e(id)}"`)}${btn('再看原文','study-material','text-button',`data-id="${e(id)}"`)}</div><div class="answer-submit">${btn('结束本轮学习','finish','text-button',`data-id="${e(id)}" ${!turns.length?'disabled title="先保存一次回答并收到反馈"':''}`)}<button type="submit" class="primary">保存回答，获取反馈 ${icon('arrow')}</button></div></div><p class="form-note">回答会保存到本机；AI 反馈使用已配置的服务，可能计费。未配置时保留回答并等待。</p></form>`;
 }
 
@@ -54,6 +54,9 @@ function applyStudyFeedback(host, next) {
     const clear = () => arrival.classList.remove('feedback-arrival');
     if (effect) effect.finished.then(clear, clear);
     else clear();
+  } else if (next.status === 'completed') {
+    host.querySelector('.feedback-announcement').textContent = '本轮学习已结束。';
+    if (rescueFocus) host.querySelector('.completion-note h2').focus({ preventScroll: true });
   }
   window.scrollTo({ top: scroll, behavior: 'instant' });
 }

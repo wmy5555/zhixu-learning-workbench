@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'acorn';
-import {createClient, endpoint, pendingPlan} from '../public/web/api.mjs';
+import {createClient, endpoint, pendingPlan, capturePayload} from '../public/web/api.mjs';
+import {confirmedNote} from '../public/web/batch-import.mjs';
 import {createLibraryPage} from '../public/web/library-page.mjs';
 import {createStudyWorkspace} from '../public/web/study-workspace.mjs';
 import {createReaderData, sameReaderData} from '../public/web/reader-data.mjs';
 import {reader, updateReader} from '../public/web/reader.mjs';
-import {busy, list} from '../public/web/ui.mjs';
+import {busy, list, routeButton} from '../public/web/ui.mjs';
 const source=fs.readFileSync(new URL('../public/web/main.mjs',import.meta.url),'utf8');
 const root = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
 function declaration(name) {
@@ -248,17 +249,107 @@ test('returning from editing the same reader preserves its actual origin, includ
  }
 });
 
-test('a confirmed capture opens its reader once the library refresh returns', async () => {
- const h=harness();
- await h.sandbox.goPage('capture');
- const refresh=Promise.withResolvers();
- h.sandbox.state.captureRefresh=refresh.promise;
- const opening=h.sandbox.goPage('read/one');
- assert.equal(h.sandbox.state.route,'capture');
- refresh.resolve();
+async function captureWithPendingRefresh() {
+ const h=harness(), app=h.sandbox, refresh=Promise.withResolvers(), detail=Promise.withResolvers();
+ await app.goPage('capture');
+ const controls={process:{checked:false},research:{checked:false},body:{}};
+ const form={elements:controls,reset(){}},receipt={replaceChildren(){}};
+ const values={body:'合成原文'};
+ const requests=[],get=app.api.get;
+ app.api.get=url=>{
+  requests.push(url);
+  if(url==='/api/bootstrap')return refresh.promise;
+  if(url==='/api/notes/one')return detail.promise;
+  return get(url);
+ };
+ app.api.post=async()=>({notes:[{id:'one',title:'已确认的原文'}]});
+ Object.assign(app,{capturePayload,confirmedNote,link:routeButton,formData:()=>values,savedForm(){},
+  captureFilesHTML:()=>'',mountCaptureFiles(){},document:{...app.document,querySelector:()=>null},
+  $:s=>s==='#capture-form'?form:s==='#capture-receipt'?receipt:h.main});
+ vm.runInContext('('+declaration('capturePage')+')()',app).bind();
+ await app.saveEdit(values);
+ assert.match(receipt.innerHTML,/read\/one/);
+ assert.ok(requests.includes('/api/bootstrap'));
+ return {...h,refresh,detail,requests};
+}
+
+test('confirmed capture opens by ID before bootstrap resolves; late data leaves the reader mounted',async()=>{
+ const {sandbox,main,refresh,detail,requests}=await captureWithPendingRefresh();
+ const opening=sandbox.goPage('read/one');
+ await new Promise(setImmediate);
+ assert.ok(requests.includes('/api/notes/one'),'start the individual note read while bootstrap is pending');
+ detail.resolve({id:'one',kind:'source',title:'合成标题',body:'独立读取的正文',meta:{}});
  assert.equal(await opening,true);
- assert.equal(h.sandbox.state.route,'read/one');
- assert.equal(h.sandbox.state.readerReturn,'capture');
+ const node=main.childNodes[0];
+ assert.match(node.html,/独立读取的正文/);
+ assert.equal(sandbox.state.note.id,'one');
+ refresh.resolve({notes:[]});
+ await new Promise(setImmediate);
+ assert.equal(main.childNodes[0],node);
+ assert.equal(sandbox.state.readerReturn,'capture');
+});
+
+test('sidebar navigation and unsaved input confirmation are available with a pending capture refresh',async()=>{
+ const {sandbox,main,refresh}=await captureWithPendingRefresh();
+ sandbox.state.dirty=true;
+ let confirmations=0;
+ sandbox.confirm=async()=>{confirmations++;return false;};
+ const denied=sandbox.goPage('library');
+ await new Promise(setImmediate);
+ assert.equal(confirmations,1,'ask about the draft before the held read resolves');
+ assert.equal(await denied,false);
+ assert.equal(sandbox.state.route,'capture');
+ assert.equal(sandbox.state.dirty,true);
+ sandbox.confirm=async()=>true;
+ const opening=sandbox.goPage('library');
+ await new Promise(setImmediate);
+ assert.equal(main.dataset.route,'library');
+ assert.equal(await opening,true);
+ const node=main.childNodes[0];
+ const fresh={notes:[{id:'one',title:'保存后的条目'}]};
+ refresh.resolve(fresh);
+ await new Promise(setImmediate);
+ assert.equal(main.childNodes[0],node);
+ assert.equal(sandbox.state.route,'library');
+ await sandbox.goPage('capture');
+ assert.equal(sandbox.state.boot,fresh,'the next route adopts the completed snapshot');
+});
+
+test('a late capture read cannot replace a newer published bootstrap',async()=>{
+ const {sandbox,refresh}=await captureWithPendingRefresh();
+ await sandbox.goPage('library');
+ const latest={notes:[{id:'two'}]};
+ sandbox.api.get=async()=>latest;
+ await sandbox.refresh();
+ refresh.resolve({notes:[{id:'one'}]});
+ await new Promise(setImmediate);
+ await sandbox.goPage('capture');
+ assert.equal(sandbox.state.boot,latest);
+});
+
+test('a prefetched capture snapshot cannot roll back a later successful write on another page',async()=>{
+ const {sandbox,refresh,context}=await captureWithPendingRefresh();
+ await sandbox.goPage('today');
+ const oldPlan={items:[]},newPlan={items:[{id:'new'}]};
+ refresh.resolve({notes:[],today:oldPlan});
+ await new Promise(setImmediate);
+ context.revision++;
+ sandbox.state.boot.today=newPlan;
+ await sandbox.goPage('today',{replace:true});
+ assert.equal(sandbox.state.boot.today,newPlan);
+});
+
+test('a late capture snapshot arriving during the individual note read keeps reader actions usable',async()=>{
+ const {sandbox,main,refresh,detail,requests}=await captureWithPendingRefresh();
+ const opening=sandbox.goPage('read/one');
+ await new Promise(setImmediate);
+ assert.ok(requests.includes('/api/notes/one'));
+ refresh.resolve({notes:[]});
+ await new Promise(setImmediate);
+ detail.resolve({id:'one',kind:'source',title:'合成标题',body:'迟到的正文',meta:{}});
+ await opening;
+ assert.match(main.childNodes[0].html,/迟到的正文/);
+ assert.equal(sandbox.state.note?.id,'one');
 });
 
 test('editor origin is never guessed for a bookmark, another note or a different space', async () => {

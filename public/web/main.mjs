@@ -69,14 +69,24 @@ function shell() {
   theme.title = dark ? '切换日间模式' : '切换夜间模式';
 }
 function createBootstrapLoader(api, state) {
-  let nextRead = 0, publishedRead = 0;
+  let nextRead = 0, publishedRead = 0, ready;
   return {
     async read() {
       const read = ++nextRead, { version } = api.getContext();
       return { read, version, data: await api.get('/api/bootstrap') };
     },
-    publish({ read, version, data }) {
-      if (version !== api.getContext().version || read <= publishedRead) return false;
+    async prefetch() {
+      const {revision} = api.getContext();
+      const snapshot = await this.read();
+      if (snapshot.read > publishedRead && (!ready || snapshot.read > ready.read)) ready = {...snapshot, revision};
+    },
+    publish(snapshot = ready) {
+      if (!snapshot) return false;
+      const { read, version, data } = snapshot;
+      if (ready && ready.read <= read) ready = undefined;
+      const context = api.getContext();
+      if (version !== context.version || read <= publishedRead) return false;
+      if (snapshot.revision !== undefined && snapshot.revision !== context.revision) return false;
       publishedRead = read;
       state.boot = data;
       return true;
@@ -89,8 +99,6 @@ async function refreshBoot() {
   return state.boot;
 }
 async function go(route, { replace = false, force = false, guide = false, speed = 1 } = {}) {
-  // A confirmed receipt accepts navigation while the fresh library is still loading.
-  if(state.route==='capture' && state.captureRefresh)await state.captureRefresh;
   if(onboarding.travelling&&!guide)return false;
   if(state.saving&&!force){notify('正在保存，请等这次操作返回后再切换。');return false;}
   const dialogs=$$('dialog[open]');
@@ -98,6 +106,9 @@ async function go(route, { replace = false, force = false, guide = false, speed 
   if (state.dirty && !force && !await confirm('放弃还没保存的输入？','当前输入还没有保存。取消可继续编辑，确认后会放弃这次输入。','放弃输入并离开')) return false;
   const fromVersion = api.getContext().version;
   await onboarding.prepareRoute(route);
+  // Adopt a ready snapshot between pages. A pending read never holds navigation
+  // or changes the bootstrap underneath an already mounted reader.
+  bootstrap.publish();
   if (state.route.startsWith('edit/') && route === state.readerEdit?.route && state.readerEdit.version !== api.getContext().version) route = 'library';
   const libraryVisit = route?.split('/')[0] === 'library' ? library.visit(!guide && route === 'library') : null;
   const cachedLibrary = libraryVisit?.nodes;
@@ -211,7 +222,11 @@ function capturePage() {
           form.reset();research.disabled=true;$('#character-count').textContent='原文会完整保留';
         }
         receipt.innerHTML=`<span class="receipt-mark" aria-hidden="true">${icon('check')}</span><span>已保存：${e(source.title||'原始资料')} ${link('现在打开书桌 ↗',`read/${source.id}`,'text-button')}</span>`;
-        state.captureRefresh=refreshBoot().then(shell,error=>notify('资料列表刷新未完成：'+error.message,true));
+        const sequence=state.sequence;
+        library.invalidate();
+        bootstrap.prefetch().then(()=>{
+          if(sequence===state.sequence && bootstrap.publish() && !document.activeElement?.closest('#sidebar'))shell();
+        },error=>{if(sequence===state.sequence)notify('资料列表刷新未完成：'+error.message,true);});
       });
     }};
 }

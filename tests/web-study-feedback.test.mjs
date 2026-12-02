@@ -104,6 +104,53 @@ test('mounting the study page publishes the session and gives each answer form o
   assert.match(writes[0].body.requestId, /^[0-9a-f-]{36}$/);
 });
 
+test('a waiting session completed elsewhere announces completion and rescues only the disappearing focus', async t => {
+  const waiting = { id: 's1', turns: [{ id: 't1', answer: '我的回答' }], question: '为什么？', status: 'awaiting_feedback', pendingJobId: 'job' };
+  const completed = { ...waiting, status: 'completed', pendingJobId: null, completion: { abandoned: true, reason: '用户结束了未完成练习。' } };
+  for (const inside of [true, false]) {
+    await t.test(inside ? 'waiting control' : 'unaffected control', async t => {
+      let refresh, panel, focusOptions, scrolled;
+      const trigger = {}, elsewhere = {};
+      const announcement = { textContent: '回答已保存，正在等待反馈。' };
+      const title = { focus(options) { focusOptions = options; document.activeElement = title; } };
+      const nodes = {
+        '.waiting-note': {
+          contains: node => node === trigger,
+          insertAdjacentHTML(_where, html) { panel = html; },
+          remove() { if (document.activeElement === trigger) document.activeElement = null; },
+        },
+        '.learning-question h2': { textContent: waiting.question },
+        '.page-heading h1 + p': {},
+        '.feedback-announcement': announcement,
+        '.completion-note h2': title,
+        '[data-refresh-feedback]': { addEventListener(_event, fn) { refresh = fn; } },
+      };
+      const host = { isConnected: true, querySelector: key => nodes[key], querySelectorAll: () => [{ dataset: { turn: 't1' } }] };
+      const document = { querySelector: key => key === '#main' ? host : null, activeElement: inside ? trigger : elsewhere };
+      const window = { scrollY: 220, scrollTo(options) { scrolled = options; } };
+      for (const [key, value] of Object.entries({ document, window })) {
+        const old = Object.getOwnPropertyDescriptor(globalThis, key);
+        Object.defineProperty(globalThis, key, { value, configurable: true });
+        t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]);
+      }
+      const snapshots = [waiting, completed];
+      const study = createStudyWorkspace({
+        api: { get: () => snapshots.shift() }, view: () => ({ sequence: 1, route: 'study/s1' }),
+        noteTitle: () => '合成练习', setSession() {},
+      });
+      t.after(study.leave);
+      (await study.page('s1')).bind();
+      await refresh();
+      assert.match(panel, /class="completion-note"/);
+      assert.equal(announcement.textContent, '本轮学习已结束。');
+      assert.match(panel, /<h2 tabindex="-1">/);
+      assert.equal(document.activeElement, inside ? title : elsewhere);
+      assert.deepEqual(focusOptions, inside ? { preventScroll: true } : undefined);
+      assert.deepEqual(scrolled, { top: 220, behavior: 'instant' });
+    });
+  }
+});
+
 test('closing a study dialog restores its explicit trigger even when loading disabled the button', t => {
   const restored = [];
   const trigger = { isConnected: true, focus: options => restored.push(options) };
