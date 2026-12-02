@@ -1,5 +1,21 @@
 import {escape as e} from './markdown.mjs';
-import {modal,notify,confirm,routeButton as link} from './ui.mjs';
+import {modal,routeButton as link} from './ui.mjs';
+
+export function confirmedNote(note) {
+  if (typeof note?.id !== 'string' || !note.id.trim()) throw Error('未收到完整保存回执，请核对资料库后重试。');
+  return note;
+}
+
+// UI Moments, Download Ring (a82d4693): confirmed imports supply the count.
+export function showImportProgress(meter, status, saved, total, detail = '') {
+  meter.hidden = total < 2;
+  if (total) {
+    meter.max = total;
+    meter.value = saved;
+  }
+  const message = total ? `已保存 ${saved} / ${total} 份。${detail}` : '';
+  if (status.textContent !== message) status.textContent = message;
+}
 export async function prepareTexts(files){
   if(!files.length||files.length>100)throw Error('每批请选择 1–100 份文本。');
   const rows=[];
@@ -14,27 +30,41 @@ export async function prepareTexts(files){
 }
 export async function batchImport(files,{api,refreshBoot,state}){
   const rows=await prepareTexts(files);
-  const d=modal('先核对，再收入资料库',`<p class="form-note">共 ${rows.length} 份，只保存原文，不调用 AI。同正文由后端合并出处。失败后重试仅继续未确认的项目。</p><div data-rows></div><div class="actions"><button class="primary" type="button" data-run>确认批量导入</button></div><p data-status role="status"></p>`,{wide:true});
-  const host=d.querySelector('[data-rows]'),run=d.querySelector('[data-run]'),status=d.querySelector('[data-status]');
-  let running=false;
-  d.beforeClose=()=>!running||Promise.resolve(false);
-  const draw=()=>{host.innerHTML=rows.map(r=>`<article class="parity-card"><h3>${e(r.title)}</h3><p>${r.body.length.toLocaleString()} 字 · ${e({pending:'待导入',done:'已保存',failed:'未完成'}[r.state])}</p><details><summary>预览原文</summary><pre class="preserve-text">${e(r.body)}</pre></details>${r.error?`<p class="notice">${e(r.error)}</p>`:''}${r.id?link('打开原文 ↗',`read/${r.id}`,'text-button'):''}</article>`).join('');};draw();
+  const d=modal('先核对，再收入资料库',`<p class="form-note">共 ${rows.length} 份，只保存原文，不调用 AI。同正文由后端合并出处。失败后重试仅继续未确认的项目。</p><div data-rows></div><progress class="import-progress" aria-hidden="true" value="0" max="${rows.length}"></progress><p data-status role="status"></p><div class="actions"><button class="primary" type="button" data-run>确认批量导入</button></div>`,{wide:true});
+  const host=d.querySelector('[data-rows]'),run=d.querySelector('[data-run]'),status=d.querySelector('[data-status]'),meter=d.querySelector('progress');
+  let running=false,saved=0;
+  d.beforeClose=()=>!running;
+  host.innerHTML=rows.map(row=>`<article class="parity-card"><h3>${e(row.title)}</h3><p>${row.body.length.toLocaleString()} 字 · <span data-state>待导入</span></p><details><summary>预览原文</summary><pre class="preserve-text">${e(row.body)}</pre></details><div data-result></div></article>`).join('');
+  const progress=(detail='')=>showImportProgress(meter,status,saved,rows.length,detail);
+  progress();
   run.onclick=async()=>{
     if(running)return;running=true;run.disabled=true;state.saving++;
     try{
-      for(const row of rows.filter(r=>r.state!=='done')){
-        status.textContent=`正在保存 ${row.title}…`;
+      progress();
+      for(const [index,row] of rows.entries()){
+        if(row.id)continue;
+        const card=host.children[index],stateLabel=card.querySelector('[data-state]'),resultHost=card.querySelector('[data-result]');
+        stateLabel.textContent='正在保存';
+        resultHost.replaceChildren();
         try{
           const result=await api.post('/api/import',{items:[{title:row.title,body:row.body,platform:row.platform,locator:row.locator}],process:false,research:false});
-          row.id=result.notes?.[0]?.id;if(!row.id)throw Error('保存结果不完整，请先核对资料库。');row.state='done';row.error='';
-        }catch(error){row.state='failed';row.error=error.message;break;}
-        draw();
+          row.id=confirmedNote(result?.notes?.[0]).id;
+        }catch(error){
+          stateLabel.textContent='未完成';
+          resultHost.innerHTML=`<p class="notice">${e(error.message)}</p>`;
+          progress(`“${row.title}”未确认。重试按正文去重，可能增加一条出处。`);
+          break;
+        }
+        stateLabel.textContent='已保存';
+        resultHost.innerHTML=link('打开原文 ↗',`read/${row.id}`,'text-button');
+        saved++;
+        progress();
       }
-      draw();const done=rows.filter(r=>r.state==='done').length;
       await refreshBoot();
-      status.textContent=`已保存 ${done} / ${rows.length} 份。${done<rows.length?'失败项目可能已在服务端保存；重试按正文去重，但可能增加一条出处。':''}`;
-      run.textContent=done===rows.length?'全部已保存':'继续未确认项目';run.disabled=done===rows.length;
-    }catch(error){notify(error.message,true);run.disabled=false;}
-    finally{running=false;state.saving--;}
+    }catch(error){status.textContent+=` 资料列表刷新未完成：${error.message}`;}
+    finally{
+      running=false;state.saving--;
+      run.textContent=saved===rows.length?'全部已保存':'继续未确认项目';run.disabled=saved===rows.length;
+    }
   };
 }

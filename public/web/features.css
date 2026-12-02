@@ -17,6 +17,13 @@
 .parity-source-group .quiet-details{margin-left:20px}
 .evidence-entry .preserve-text{max-height:48vh;overflow:auto}
 .learning-feedback section{margin-top:18px}.learning-feedback h3{font-size:15px;margin-bottom:8px}
+.learning-feedback > .nav-label { border-inline-start:2px solid var(--accent); padding:0 0 0 10px; }
+.feedback-announcement { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.waiting-note .status-pulse { animation:none; }
+@media (prefers-reduced-motion: no-preference) {
+  .learning-feedback.feedback-arrival { animation:study-feedback-arrival 180ms var(--easing); }
+  @keyframes study-feedback-arrival { from { opacity:0; } to { opacity:1; } }
+}
 .learning-turn .answer-status{color:var(--secondary);font-size:13px;margin:7px 0}
 .advanced-settings-nav{display:flex;gap:16px;flex-wrap:wrap;margin:20px 0 32px}
 .advanced-settings section{margin-bottom:35px}.advanced-settings>section{padding-top:22px;border-top:1px solid var(--line)}

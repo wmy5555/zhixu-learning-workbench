@@ -20,7 +20,7 @@ import { evidenceHTML } from './learning-display.mjs';
 import { createManagement, initializeAccent } from './management.mjs';
 import { createFocus } from './focus.mjs';
 import { createStudyWorkspace } from './study-workspace.mjs';
-import { batchImport, prepareTexts } from './batch-import.mjs';
+import { batchImport, confirmedNote, prepareTexts } from './batch-import.mjs';
 import { captureFilesHTML, mountCaptureFiles } from './capture-files.mjs';
 import { unknownClassificationFields } from '../note-classification.mjs';
 import { classificationInputs } from '../classification-review.mjs';
@@ -89,6 +89,8 @@ async function refreshBoot() {
   return state.boot;
 }
 async function go(route, { replace = false, force = false, guide = false, speed = 1 } = {}) {
+  // A confirmed receipt accepts navigation while the fresh library is still loading.
+  if(state.route==='capture' && state.captureRefresh)await state.captureRefresh;
   if(onboarding.travelling&&!guide)return false;
   if(state.saving&&!force){notify('正在保存，请等这次操作返回后再切换。');return false;}
   const dialogs=$$('dialog[open]');
@@ -167,13 +169,13 @@ function todayPage() {
     <section class="recent"><div class="section-title"><h2>思考还在继续</h2>${link('查看全部 ↗','library','text-button')}</div><div class="recent-items">${recent.map(note=>link(`${icon(note.kind==='source'?'file':'book')}<span><strong>${e(note.title)}</strong><small>${e(note.meta?.topic||'我的知识空间')} · ${e(kind(note.kind))}</small></span>`,`read/${note.id}`,'recent-item')).join('')||'<p class="muted">第一份资料，会成为下次思考的起点。</p>'}</div></section>${jobs.length?`<div class="activity-strip"><span>${jobs.length} 项处理动态</span><span class="muted">实际进度与等待原因都保留在这里。</span>${link('查看进度 ↗','jobs','text-button')}</div>`:''}`,bind(){mountUnavailable(document.querySelector('[data-unavailable]'),list(state.boot.today?.unavailable));}};
 }
 function capturePage() {
-  return {html:heading('COLLECT A THOUGHT','先留下，再慢慢想清楚。','一段文字、一篇文章，或一个还没有答案的问题。')+`<div class="capture-layout"><form id="capture-form" class="capture-paper">
+  return {html:heading('COLLECT A THOUGHT','先留下，再慢慢想清楚。','一段文字、一篇文章，或一个还没有答案的问题。')+`<div class="capture-layout"><div class="capture-paper"><form id="capture-form">
     <input class="title-input" name="title" placeholder="给这个起点一个名字（可选）" aria-label="资料标题">
     <textarea class="capture-body" name="body" required maxlength="500000" placeholder="把想留下的内容放在这里……" aria-label="原始资料正文"></textarea>
     <details class="capture-origin"><summary>添加出处与主题</summary><div class="form-grid">${field('来自哪里','platform',{placeholder:'书籍、网页、对话……'})}${field('主题','topic',{placeholder:'这份材料与你关心的什么有关？'})}${field('原始链接','url',{type:'url',placeholder:'https://…'})}${field('作者','author')}${field('资料日期','date',{type:'date'})}${field('原文定位','locator',{placeholder:'页码、章节或段落'})}</div></details>
     <div class="capture-options"><label class="check"><input type="checkbox" name="process"> 保存后用 AI 拆解</label><label class="check dependent"><input type="checkbox" name="research" disabled> 同时联网核验</label><p class="form-note">AI 拆解会将所需原文发送给你配置的服务，可能计费。仅保存不会调用 AI。</p></div>
-    <footer class="paper-footer"><span id="character-count" class="muted small">原文会完整保留</span><button class="primary" type="submit">保存这个起点 ${icon('arrow')}</button></footer><p id="capture-receipt" role="status"></p>
-    </form><aside class="capture-aside"><p class="eyebrow">A PLACE TO BEGIN</p><h2>不用整理完整，<br>先把它留下来。</h2><p>资料和理解之间，可以留一点距离。</p><ol class="capture-steps"><li><span>01</span><div><strong>留下原文</strong><p>保留完整内容，以及它从哪里来。</p></div></li><li><span>02</span><div><strong>读出自己的问题</strong><p>在书桌里阅读，再决定哪些值得继续。</p></div></li><li><span>03</span><div><strong>形成自己的解释</strong><p>拆解是建议，理解由你亲自确认。</p></div></li></ol>${captureFilesHTML()}</aside></div>`,
+    <footer class="paper-footer"><span id="character-count" class="muted small">原文会完整保留</span><button class="primary" type="submit">保存这个起点 ${icon('arrow')}</button></footer></form><p id="capture-receipt" role="status"></p></div>
+    <aside class="capture-aside"><p class="eyebrow">A PLACE TO BEGIN</p><h2>不用整理完整，<br>先把它留下来。</h2><p>资料和理解之间，可以留一点距离。</p><ol class="capture-steps"><li><span>01</span><div><strong>留下原文</strong><p>保留完整内容，以及它从哪里来。</p></div></li><li><span>02</span><div><strong>读出自己的问题</strong><p>在书桌里阅读，再决定哪些值得继续。</p></div></li><li><span>03</span><div><strong>形成自己的解释</strong><p>拆解是建议，理解由你亲自确认。</p></div></li></ol>${captureFilesHTML()}</aside></div>`,
     bind() {
       const form=$('#capture-form');watchForm(form);
       mountCaptureFiles(document.querySelector('#capture-files'), {
@@ -194,10 +196,22 @@ function capturePage() {
       form.elements.body.oninput=()=>{$('#character-count').textContent=`${form.elements.body.value.length.toLocaleString()} 字 · 原文会完整保留`;};
       submit(form,async values=>{
         const snapshot=JSON.stringify(formData(form));
-        const result=await api.post('/api/import',capturePayload({...values,process:process.checked,research:research.checked}));
-        if(JSON.stringify(formData(form))===snapshot){savedForm(form);state.dirty ||= Boolean(document.querySelector('#capture-files [data-pending]'));form.reset();research.disabled=true;}
-        const source=result.notes?.[0];$('#capture-receipt').innerHTML=`已保存：${e(source?.title||'原始资料')} ${source?link('现在打开书桌 ↗',`read/${source.id}`,'text-button'):''}`;
-        $('#character-count').textContent='原文会完整保留';notify('原文已完整保存。');await refreshBoot();shell();
+        const receipt=$('#capture-receipt');
+        receipt.replaceChildren();
+        let source;
+        try {
+          const result=await api.post('/api/import',capturePayload({...values,process:process.checked,research:research.checked}));
+          source=confirmedNote(result?.notes?.[0]);
+        } catch(error) {
+          receipt.textContent=error.message || '未能确认原文已保存。';
+          return;
+        }
+        if(JSON.stringify(formData(form))===snapshot){
+          savedForm(form);state.dirty ||= Boolean(document.querySelector('#capture-files [data-pending]'));
+          form.reset();research.disabled=true;$('#character-count').textContent='原文会完整保留';
+        }
+        receipt.innerHTML=`<span class="receipt-mark" aria-hidden="true">${icon('check')}</span><span>已保存：${e(source.title||'原始资料')} ${link('现在打开书桌 ↗',`read/${source.id}`,'text-button')}</span>`;
+        state.captureRefresh=refreshBoot().then(shell,error=>notify('资料列表刷新未完成：'+error.message,true));
       });
     }};
 }
@@ -270,9 +284,9 @@ async function settingsPage() {
       const form=$('#ai-form');watchForm(form);form.dataset.connectionValues=aiConnectionValues(form);submit(form,async values=>{await api.put('/api/settings',{ai:{enabled:form.elements.enabled.checked,baseUrl:values.baseUrl,model:values.model,...(values.apiKey?{apiKey:values.apiKey}:{}),dailyCallLimit:Number(values.dailyCallLimit)}});form.elements.apiKey.value='';form.dataset.connectionValues=aiConnectionValues(form);savedForm(form);await refreshBoot();$('#ai-result').textContent='设置已保存。尚未测试连接。';notify('连接设置已保存。');});}};
 }
 
-function formModal(title, contents, save, { wide = false } = {}) {
+function formModal(title, contents, save, { wide = false, trigger } = {}) {
   let dirty = false;
-  const dialog=modal(title,`<form>${contents}<div class="actions"><button class="primary" type="submit">确认保存 ${icon('arrow')}</button></div></form>`,{wide});
+  const dialog=modal(title,`<form>${contents}<div class="actions"><button class="primary" type="submit">确认保存 ${icon('arrow')}</button></div></form>`,{wide,trigger});
   const form=dialog.querySelector('form');
   form.addEventListener('input',()=>{dirty=true;});
   form.addEventListener('change',()=>{dirty=true;});
@@ -306,7 +320,8 @@ async function processSource(id, { research = false } = {}) {
   const render=(pendingProposals=0)=>{
     if(!current())return;
     const view=processOutcome(job,{research:selectedResearch,sourceId:id,returnTo,pendingProposals});
-    dialog.querySelector('h2').textContent=view.title;dialog.setAttribute('aria-label',view.title);
+    const heading=dialog.querySelector('h2');
+    if(heading.textContent!==view.title){heading.textContent=view.title;dialog.setAttribute('aria-label',view.title);}
     const body=dialog.querySelector('.dialog-body'),hadFocus=body.contains(document.activeElement)||document.activeElement===document.body;
     if(!updateOutcome(view))return;
     const retry=body.querySelector('[data-process-retry]');
@@ -333,9 +348,15 @@ async function processSource(id, { research = false } = {}) {
       }
       if(!current())return;
       if(boot&&bootstrap.publish(boot))shell();
-      if(changed||!['queued','running'].includes(job.state))render(pendingProposals);
+      const readError=dialog.querySelector('[data-process-error]');
+      if(changed||!['queued','running'].includes(job.state)||readError?.textContent)render(pendingProposals);
       if(['queued','running'].includes(job.state))timer=setTimeout(read,1800);
-    }catch(error){if(current())dialog.querySelector('[data-process-error]').textContent=`状态读取未完成：${error.message}。可点击“刷新状态”，不会重新发起核验。`;}
+    }catch(error){
+      if(current()){
+        const readError=dialog.querySelector('[data-process-error]'),message=`状态读取未完成：${error.message}。可点击“刷新状态”，不会重新发起核验。`;
+        if(readError.textContent!==message)readError.textContent=message;
+      }
+    }
     finally{reading=false;}
   };
   const send=async retryJobId=>{
@@ -363,11 +384,12 @@ async function promote(id) {
   });
   dialog.dataset.guideForm='learning';dialog.dataset.guideNote=id;
 }
-async function understanding(id, sessionId = '') {
+async function understanding(id, trigger, sessionId = '') {
   const note=await api.get(endpoint('notes',id));
+  if (!trigger?.isConnected) return;
   formModal('这是我现在的理解',`<p>${e(note.title)}</p>${area('亲自写下自己的解释','body',{required:true,placeholder:'用自己的话说明结论、例子与边界。',rows:10})}<p class="form-note">这次确认与原文、AI 建议分别保留。确认理解不等于永久掌握。</p>`,async values=>{
     await api.post(sessionId?endpoint('study',sessionId,'confirm'):endpoint('notes',id,'confirm'),{body:values.body,...(!sessionId?{expectedHash:note.hash}:{})});await refreshBoot();notify('你的理解已单独确认保存。');
-  },{wide:true});
+  },{wide:true,trigger});
 }
 async function evidence(id) {
   const data=await api.get(endpoint('notes',id,'evidence'));
@@ -407,16 +429,16 @@ async function actions(control) {
   if(action==='reader-section') {const target=document.getElementById(control.dataset.target);target?.scrollIntoView({block:'start',behavior:'instant'});target?.focus({preventScroll:true});$$('.reader-toc button').forEach(node=>node.removeAttribute('aria-current'));control.setAttribute('aria-current','location');return;}
   if(action==='prepare-learning')return study.prepare(id);
   if(action==='research-source')return processSource(id,{research:true});
-  if(action==='reader-actions') {const note=state.note;if(!note||note.id!==id)return;modal('资料操作',readerMenu(note,state.readiness,list(state.boot?.notes)));return;}
+  if(action==='reader-actions') {const note=state.note;if(!note||note.id!==id)return;modal('资料操作',readerMenu(note,state.readiness,list(state.boot?.notes)),{trigger:control});return;}
   if(action==='trash-source') {const note=await api.get(endpoint('notes',id));if(note.kind!=='source')return;if(!await confirm('把这份原文暂时放下？','原始资料会进入回收站，可以恢复。','移入回收站'))return;await api.remove(endpoint('notes',id),{expectedHash:note.hash});$$('dialog[open]').forEach(dialog=>dialog.close());await refreshBoot();await go('library');notify('原文已移入回收站。');return;}
   if(action==='process')return processSource(id);
   if(action==='extract')return extract(id);
   if(action==='promote')return promote(id);
-  if(action==='understanding')return understanding(id);
-  if(action==='session-understanding')return understanding(state.session.noteId,id);
+  if(action==='understanding')return understanding(id,control.closest('.reader-menu') ? $('#main [data-action="reader-actions"]') : control);
+  if(action==='session-understanding')return understanding(state.session.noteId,control,id);
   if(action==='evidence')return evidence(id);
   if(action==='hide-material')return study.hideMaterial();
-  if(action==='hint'||action==='study-material')return study.useAid(state.session,id,action==='study-material');
+  if(action==='hint'||action==='study-material')return study.useAid(state.session,id,action==='study-material',control);
   if(action==='finish') {
     if(state.dirty && !await confirm('结束本轮学习？','输入框中尚未保存的回答不会计入本轮。取消可继续编辑。','结束本轮学习'))return;
     const sequence=state.sequence, form=control.closest('form'), wasInert=form?.inert;
@@ -465,7 +487,8 @@ document.addEventListener('click',event=>{
   if(anchor){event.preventDefault();const target=anchor.getAttribute('href').slice(1);if(target==='main'){$('#main').focus();return;}if(target.startsWith('settings-')){document.getElementById(target)?.scrollIntoView({block:'start'});return;}go(target);return;}
   const control=event.target.closest('[data-action]');if(!control)return;
   if(event.defaultPrevented||['library-filter','member-up','member-down','member-remove','topic-add-member','confirm-merge','confirm-links','capture-draft','history-prev','history-next','accent-default','export-usage','restore-confirm','focus-export'].includes(control.dataset.action))return;
-  busy(control,()=>actions(control));
+  const readerToggle=['reader-size','reader-focus'].includes(control.dataset.action);
+  busy(readerToggle?null:control,()=>actions(control));
 });
 document.addEventListener('keydown',event=>{
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;

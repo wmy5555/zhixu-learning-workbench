@@ -11,8 +11,16 @@ export function dialMarkup(){
 }
 export function bindDial(form){
   const dial=form.querySelector('.focus-dial'),input=form.elements.minutes,hand=dial.querySelector('.dial-hand');
-  let value=25,previousAngle=null;
-  const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let value=25,previousAngle=0,activePointer=null;
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  function cancelSnap(){
+    for(const animation of hand.getAnimations()){
+      if(animation.id==='focus-dial-snap')animation.cancel();
+    }
+  }
+  const motionChanged=()=>{if(motion.matches)cancelSnap();};
+  motion.addEventListener('change',motionChanged);
+  form.closest('dialog').addEventListener('close',()=>motion.removeEventListener('change',motionChanged),{once:true});
   function paint(){
     const minute=Math.round(value),lap=Math.min(3,Math.max(0,Math.ceil(value/30)-1));
     input.value=String(minute);dial.setAttribute('aria-valuenow',String(minute));dial.setAttribute('aria-valuetext',`${minute} 分钟`);
@@ -21,24 +29,52 @@ export function bindDial(form){
     form.querySelector('[data-dial-caption]').textContent=`第 ${lap+1} 圈 · 每圈 30 分钟`;
   }
   function snap(){
-    const from=value*12;value=Math.round(value);paint();const to=value*12;
-    hand.getAnimations().forEach(a=>a.cancel());
-    if(!reduced()&&Math.abs(to-from)>.05){
-      const a=hand.animate([{transform:`rotate(${from}deg)`},{transform:`rotate(${to+(to-from)*.22}deg)`,offset:.58},{transform:`rotate(${to-(to-from)*.06}deg)`,offset:.82},{transform:`rotate(${to}deg)`}],{duration:360,easing:'ease-out'});
-      a.id='focus-dial-snap';
+    cancelSnap();
+    const from=value*12;
+    value=Math.round(value);
+    paint();
+    const to=value*12;
+    if(!motion.matches&&Math.abs(to-from)>.05){
+      const animation=hand.animate([
+        {transform:`rotate(${from}deg)`},
+        {transform:`rotate(${to}deg)`},
+      ],{duration:180,easing:'cubic-bezier(.16,1,.3,1)'});
+      animation.id='focus-dial-snap';
     }
   }
   function angle(ev){const r=dial.getBoundingClientRect();return Math.atan2(ev.clientX-r.x-r.width/2,-(ev.clientY-r.y-r.height/2))*180/Math.PI;}
   dial.onpointerdown=ev=>{
-    if(ev.button!==0)return;
+    if(ev.button!==0||activePointer!==null)return;
     const r=dial.getBoundingClientRect();if(Math.hypot(ev.clientX-r.x-r.width/2,ev.clientY-r.y-r.height/2)<r.width*.15)return;
-    hand.getAnimations().forEach(a=>a.cancel());previousAngle=angle(ev);dial.setPointerCapture(ev.pointerId);dial.classList.add('is-dragging');ev.preventDefault();
+    cancelSnap();
+    activePointer=ev.pointerId;
+    previousAngle=angle(ev);
+    dial.setPointerCapture(ev.pointerId);
+    dial.classList.add('is-dragging');
+    ev.preventDefault();
   };
-  dial.onpointermove=ev=>{if(previousAngle===null)return;const next=angle(ev);value=dialMinutes(value+dialDelta(previousAngle,next)/12);previousAngle=next;paint();};
-  const release=ev=>{if(previousAngle===null)return;previousAngle=null;if(dial.hasPointerCapture(ev.pointerId))dial.releasePointerCapture(ev.pointerId);dial.classList.remove('is-dragging');snap();};
-  dial.onpointerup=release;dial.onpointercancel=release;
-  dial.onkeydown=ev=>{const delta={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:30,PageDown:-30}[ev.key];if(delta===undefined)return;ev.preventDefault();value=dialMinutes(Math.round(value)+delta);paint();};
-  input.oninput=()=>{if(input.value!==''&&input.validity.valid){value=dialMinutes(Number(input.value));paint();}};
+  dial.onpointermove=ev=>{
+    if(ev.pointerId!==activePointer)return;
+    const next=angle(ev);
+    value=dialMinutes(value+dialDelta(previousAngle,next)/12);
+    previousAngle=next;
+    paint();
+  };
+  const release=ev=>{
+    if(ev.pointerId!==activePointer)return;
+    activePointer=null;
+    if(dial.hasPointerCapture(ev.pointerId))dial.releasePointerCapture(ev.pointerId);
+    dial.classList.remove('is-dragging');
+    snap();
+  };
+  dial.onpointerup=release;dial.onpointercancel=release;dial.onlostpointercapture=release;
+  dial.onkeydown=ev=>{
+    if(ev.isComposing||ev.keyCode===229)return;
+    const delta={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:30,PageDown:-30}[ev.key];
+    if(delta===undefined)return;
+    ev.preventDefault();cancelSnap();value=dialMinutes(Math.round(value)+delta);paint();
+  };
+  input.oninput=()=>{if(input.value!==''&&input.validity.valid){cancelSnap();value=dialMinutes(Number(input.value));paint();}};
   input.onchange=()=>{value=dialMinutes(Number(input.value));snap();};
   paint();
 }

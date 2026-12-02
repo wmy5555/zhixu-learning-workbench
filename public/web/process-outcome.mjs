@@ -9,8 +9,12 @@ export function processOutcome(job, { research = false, sourceId, returnTo, pend
   const title = active ? (job.state === 'running' ? '正在处理这份资料' : '任务已排队') : job.state === 'done' ? '本轮处理已完成' : '任务尚未完成';
   const label = job.state === 'waiting' ? `继续${research ? '核验' : '拆解'}` : `重试${research ? '核验' : '拆解'}`;
   const progress = job.researchProgress;
-  const count = progress ? `<p class="form-note">已检索 ${Number(progress.covered)||0} / ${Number(progress.total)||0} 项 · 证据充分 ${Number(progress.verified)||0} 项</p>` : '';
-  const statusHTML=`<p class="process-state">${active ? '<span class="status-pulse"></span>' : ''}${active ? '可以继续阅读或学习，任务会在后台进行。' : job.state === 'done' ? actualResearch ? '核验结果已保存。学习安排保持不变，材料的可信度提示会按证据更新。' : '拆解结果已保存，尚未执行联网核验。你可以先选择知识学习。' : e(job.error || '当前没有执行中的任务。请确认条件后主动继续。')}</p>${count}`;
+  const total=Number(progress?.total),covered=progress?.covered,verified=progress?.verified;
+  const showCount=Number.isSafeInteger(total)&&total>0&&Number.isSafeInteger(covered)&&covered>=0&&covered<=total;
+  const evidence=Number.isSafeInteger(verified)&&verified>=0&&verified<=covered ? ` · 证据充分 ${verified} 项` : '';
+  const count=showCount ? `<p class="form-note">已检索 ${covered} / ${total} 项${evidence}</p>` : '';
+  const stage=job.state==='queued'?'等待后台开始处理。':({extracting:'正在拆解原文。',research:'正在联网核验。',research_pending:'拆解已保存，等待继续核验。'}[job.phase]||'正在后台处理。');
+  const statusHTML=`<p class="process-state">${active ? '<span class="status-pulse"></span>' : ''}${active ? stage+'可以继续阅读或学习。' : job.state === 'done' ? actualResearch ? '核验结果已保存。学习安排保持不变，材料的可信度提示会按证据更新。' : '拆解结果已保存，尚未执行联网核验。你可以先选择知识学习。' : e(job.error || '当前没有执行中的任务。请确认条件后主动继续。')}</p>${count}`;
   const bodyHTML=`${research&&!actualResearch&&active ? '<p class="form-note">当前执行的是拆解，尚未包含联网核验。完成后可在这里确认补充核验。</p>' : ''}
     ${needsResearch ? '<button type="button" class="primary" data-process-research>开始联网核验</button><p class="form-note">继续复用拆解，联网请求可能计费。</p>' : ''}
     ${retry ? `<p class="form-note">${job.extractionSaved ? '已保存的拆解会继续复用。' : ''}点击下方按钮才会重新排队，可能继续使用已配置的外部服务并计费。</p><button type="button" class="primary" data-process-retry>${label}</button>` : ''}
@@ -26,7 +30,8 @@ export function createProcessOutcomeRenderer(body) {
     const status=body.querySelector('[data-process-status]');
     if(status&&current?.bodyHTML===view.bodyHTML){
       if(current.statusHTML!==view.statusHTML)status.innerHTML=view.statusHTML;
-      body.querySelector('[data-process-error]').textContent='';
+      const error=body.querySelector('[data-process-error]');
+      if(error.textContent)error.textContent='';
       current=view;
       return false;
     }

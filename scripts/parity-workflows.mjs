@@ -9,6 +9,7 @@ const out=evidenceDirectory(meta,'parity-workflows'),browser=await chromium.laun
 let page;
 try{
 const context=await browser.newContext({viewport:{width:1365,height:900},reducedMotion:'reduce'});page=await context.newPage();const checks=[],errors=[];
+await context.addInitScript(()=>localStorage.setItem('zhixu.guide.welcome-seen','1'));
 page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
 await context.route('**/*',r=>r.request().url().startsWith(meta.candidate+'/')?r.continue():r.abort());
 const api=(route,method='get',body)=>page.evaluate(async({route,method,body})=>{const {api}=await import('/web/api.mjs');return api[method](route,body);},{route,method,body});
@@ -86,13 +87,26 @@ async function saveDialog(){await page.locator('dialog[open] form button[type="s
   for(const dialog of await page.locator('dialog').all())await dialog.locator('[data-modal-close]').click();
   check('Obsidian preview available; deleted knowledge restores through version history');
   await open('capture');
-  await page.locator('#text-file').setInputFiles([{name:'批量甲.txt',mimeType:'text/plain',buffer:Buffer.from('合成批量导入甲')},{name:'批量乙.md',mimeType:'text/markdown',buffer:Buffer.from('# 合成批量导入乙')}]);
+  const form=page.locator('#capture-form'),receipt=page.locator('#capture-receipt');
+  const processOption=form.locator('[name="process"]'),research=form.locator('[name="research"]');
+  await processOption.check();await research.check();await processOption.uncheck();
+  assert.equal(await research.isDisabled(),true);assert.equal(await research.isChecked(),false);
+  const body=form.locator('[name="body"]'),save=form.locator('[type="submit"]');
+  await body.fill('单份合成资料的保存与重试');await form.locator('[name="title"]').fill('单份合成资料');
+  await page.route('**/api/import',route=>route.fulfill({json:{notes:[]}}),{times:1});
+  await save.click();await receipt.getByText(/未收到完整保存回执/).waitFor();
+  assert.equal(await body.inputValue(),'单份合成资料的保存与重试');
+  await save.click();await receipt.getByRole('button',{name:/现在打开书桌/}).waitFor();
+  assert.equal(await receipt.locator('.receipt-mark').getAttribute('aria-hidden'),'true');
+  assert.doesNotMatch(await receipt.innerText(),/未收到/);
+  check('capture confirms a note ID, preserves failed input and clears dependent choices');
+  await page.locator('#capture-files [data-input]').setInputFiles([{name:'批量甲.txt',mimeType:'text/plain',buffer:Buffer.from('合成批量导入甲')},{name:'批量乙.md',mimeType:'text/markdown',buffer:Buffer.from('# 合成批量导入乙')}]);
   await page.locator('[data-run]').click();await page.getByText('已保存 2 / 2 份。',{exact:false}).waitFor();
   await page.locator('[data-modal-close]').click();
   const notes=(await api('/api/notes')).notes;assert.ok(notes.some(n=>n.title==='批量甲'));assert.ok(notes.some(n=>n.title==='批量乙'));
   check('batch TXT/Markdown imports persist together without triggering AI');
   }
-  await open('library');await page.getByText('更多类别、学习状态与原文分组',{exact:true}).click();
+  await open('library');await page.locator('[data-library-options] > summary').click();
   await page.locator('[name="sourceGroups"]').check();assert.ok(await page.locator('.parity-source-group').count());
   await page.locator('[name="libraryKind"]').selectOption('report');assert.match(await page.locator('#parity-library').innerText(),/合成 AI 整理报告/);
   check('source grouping, child navigation and report filter are usable');

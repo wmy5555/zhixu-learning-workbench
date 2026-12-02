@@ -46,8 +46,8 @@ export function notify(message, error = false) {
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => { toast.hidden = true; }, error ? 9000 : 4500);
 }
-export function modal(title, body, { wide = false, onClose } = {}) {
-  const previous = document.activeElement, dialog = document.createElement('dialog');
+export function modal(title, body, { wide = false, onClose, trigger = document.activeElement } = {}) {
+  const dialog = document.createElement('dialog');
   dialog.className = wide ? 'modal-wide' : '';
   dialog.setAttribute('aria-label', title);
   dialog.innerHTML = `<header class="dialog-heading"><h2>${e(title)}</h2><button type="button" class="icon-button" data-modal-close aria-label="关闭窗口">${icon('close')}</button></header><div class="dialog-body">${body}</div>`;
@@ -55,7 +55,7 @@ export function modal(title, body, { wide = false, onClose } = {}) {
   dialog.querySelector('[data-modal-close]').addEventListener('click', close);
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
   dialog.addEventListener('cancel', event => { event.preventDefault(); event.stopPropagation(); close(); });
-  dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); if (previous?.isConnected) previous.focus({ preventScroll:true }); });
+  dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); if (trigger?.isConnected) trigger.focus({ preventScroll:true }); });
   document.body.append(dialog); dialog.showModal(); springEnter(dialog, undefined, 7, .995);
   return dialog;
 }
@@ -69,9 +69,15 @@ export function confirm(title, copy, label = '确认继续') {
 }
 export async function busy(control, work) {
   if (control?.disabled) return;
+  const hadFocus = control && control === control.ownerDocument?.activeElement;
   if (control) { control.disabled = true; control.setAttribute('aria-busy', 'true'); }
   try { return await work(); } catch (error) { notify(error.message || '操作未完成。', true); }
-  finally { if (control) { control.disabled = false; control.removeAttribute('aria-busy'); } }
+  finally {
+    if (control) {
+      control.disabled = false; control.removeAttribute('aria-busy');
+      if (hadFocus && control.isConnected && document.activeElement === document.body) control.focus({ preventScroll:true });
+    }
+  }
 }
 
 export const list = value => Array.isArray(value) ? value : [];

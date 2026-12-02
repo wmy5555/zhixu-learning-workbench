@@ -248,6 +248,19 @@ test('returning from editing the same reader preserves its actual origin, includ
  }
 });
 
+test('a confirmed capture opens its reader once the library refresh returns', async () => {
+ const h=harness();
+ await h.sandbox.goPage('capture');
+ const refresh=Promise.withResolvers();
+ h.sandbox.state.captureRefresh=refresh.promise;
+ const opening=h.sandbox.goPage('read/one');
+ assert.equal(h.sandbox.state.route,'capture');
+ refresh.resolve();
+ assert.equal(await opening,true);
+ assert.equal(h.sandbox.state.route,'read/one');
+ assert.equal(h.sandbox.state.readerReturn,'capture');
+});
+
 test('editor origin is never guessed for a bookmark, another note or a different space', async () => {
  for (const scenario of ['bookmark','different note','different space','unrelated visit']) {
   const h=harness();

@@ -60,6 +60,8 @@
 
 ## 验证、更新与发现链
 
+网页交互参考了 [UI Moments 的原创作品](https://github.com/guanmo-ai/ui-moments/tree/a82d4693aa965034e676f0abf3bd4fcbdac8243c/gallery/originals)。按钮与保存回执参考 Copy Button，勾选参考 Stroke Checklist，导入进度参考 Download Ring，学习反馈参考 Step Track，筛选与阅读选项参考 Leaf Tabs，番茄钟刻度参考 Detent Dial。各项均用知序的原生控件实现。随网页分发 [UI Moments 的完整 MIT 许可](../public/web/UI-MOMENTS-LICENSE.txt) 和 [CDS 的独立许可](../public/web/cds/LICENSE.txt)。
+
 每次实际 UI 任务应验证本次改动相关页面的视觉、交互与可读性：深浅模式、中文长文与窄屏、文字/控件对比度、键盘焦点与禁用/加载状态；涉及动效时检查减少动态效果偏好，涉及输入或流式内容时检查输入法与滚动。保留真实页面证据并说明未验收项；下载完成或令牌检查通过不代表成品已适用或用户已验收。
 
 上游 `check:tokens` 只检查其 AGENTS 中引用的 `--cds-*` 是否在主题 CSS 定义，不验证知序页面的令牌使用、视觉或交互。不要把上游 typecheck/build 等全套命令复制为知序每次任务的必跑负担；按知序现有命令和实际影响选择必要验证。此次仅配置参考与文档，不启动产品测试或服务器。

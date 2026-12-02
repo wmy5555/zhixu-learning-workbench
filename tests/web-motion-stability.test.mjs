@@ -80,6 +80,15 @@ function outcomeHarness(){
 }
 const outcome=(state,extra={},options={})=>processOutcome({state,...extra},{sourceId:'synthetic',research:true,...options});
 
+test('research counts require a known total and a confirmed covered count; the stage remains visible',()=>{
+  for(const progress of [null,{total:0,covered:0},{total:4},{total:4,covered:7}]){
+    const view=outcome('running',{phase:'research',researchProgress:progress});
+    assert.match(view.statusHTML,/正在联网核验/);assert.doesNotMatch(view.statusHTML,/已检索/);
+  }
+  const view=outcome('running',{phase:'research',researchProgress:{total:4,covered:0,verified:0}});
+  assert.match(view.statusHTML,/已检索 0 \/ 4 项 · 证据充分 0 项/);
+});
+
 test('progress-only and identical updates preserve controls and clear recovered read errors',()=>{
   const h=outcomeHarness();const options={research:true};
   assert.equal(h.render(outcome('running',{research:true,researchProgress:{covered:1,total:4}},options)),true);

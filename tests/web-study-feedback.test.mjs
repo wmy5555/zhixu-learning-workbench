@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { modal } from '../public/web/ui.mjs';
 import { createStudyWorkspace } from '../public/web/study-workspace.mjs';
 import { watchStudyFeedback, feedbackPending } from '../public/web/study-feedback.mjs';
 
 function harness(read) {
   const timers = new Map(), updates = [], delays = [];
   let key = 0, current = true;
-  const stop = watchStudyFeedback({ read, isCurrent: () => current,
+  const { stop, refresh } = watchStudyFeedback({ read, isCurrent: () => current,
     onReady: value => updates.push(value),
     schedule(fn, delay) { delays.push(delay); timers.set(++key, fn); return key; },
     cancel(id) { timers.delete(id); },
   });
-  return { timers, updates, delays, stop, leave() { current = false; }, async tick() {
+  return { timers, updates, delays, stop, refresh, leave() { current = false; }, async tick() {
     assert.equal(timers.size, 1, 'only one poll may be scheduled');
     const [id, fn] = timers.entries().next().value; timers.delete(id); await fn();
   } };
@@ -48,6 +49,20 @@ test('temporary read failure retries with backoff and recovers without AI writes
   const h = harness(async () => { if (!reads++) throw Error('offline'); return { status: 'feedback' }; });
   await h.tick(); assert.deepEqual(h.delays, [1000, 2000]);
   await h.tick(); assert.equal(h.updates.length, 1); assert.equal(h.timers.size, 0);
+});
+
+test('checking the waiting turn manually shares an in-flight poll and announces just one result', async () => {
+  let reads = 0, complete;
+  const h = harness(() => { reads++; return new Promise(resolve => { complete = resolve; }); });
+  const first = h.refresh();
+  await h.refresh();
+  assert.equal(reads, 1);
+  assert.equal(h.timers.size, 0);
+  complete({ status: 'feedback' });
+  await first;
+  await h.refresh();
+  assert.equal(reads, 1);
+  assert.equal(h.updates.length, 1);
 });
 
 test('navigation cancels a scheduled read before it starts', () => {
@@ -87,6 +102,23 @@ test('mounting the study page publishes the session and gives each answer form o
   assert.equal(writes[0].body.answer, '我的解释');
   assert.equal(writes[0].body.hintUsed, false);
   assert.match(writes[0].body.requestId, /^[0-9a-f-]{36}$/);
+});
+
+test('closing a study dialog restores its explicit trigger even when loading disabled the button', t => {
+  const restored = [];
+  const trigger = { isConnected: true, focus: options => restored.push(options) };
+  const dialog = new EventTarget();
+  Object.assign(dialog, {
+    setAttribute() {}, querySelector: () => new EventTarget(), showModal() {}, remove() {},
+  });
+  const document = { activeElement: null, createElement: () => dialog, body: { append() {} } };
+  for (const [name, value] of Object.entries({ document, matchMedia: () => ({ matches: true }) })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+  }
+  modal('回到本轮原文', '合成材料', { trigger }).dispatchEvent(new Event('close'));
+  assert.deepEqual(restored, [{ preventScroll: true }]);
 });
 
 // Exercise the real finish handler without booting the rest of the application.
