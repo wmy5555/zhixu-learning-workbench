@@ -2,9 +2,17 @@
   --feed-teal: #16716a;
   --feed-post: #226185;
   --feed-paper: color-mix(in srgb, var(--canvas) 50%, white);
-  max-width: 1040px;
-  margin-inline: auto;
+  --feed-width:1040px;
   overflow-wrap: anywhere;
+}
+.reading-feed > :is(.feed-status,.feed-note,.feed-list,.feed-tail) {
+  max-width:var(--feed-width); margin-inline:auto;
+}
+#main .feed-toolbar .segmented button[aria-pressed=true] {
+  color:var(--ink); background:none; border-color:transparent;
+}
+#main .feed-toolbar .segmented .zx-indicator {
+  background:var(--cds-segmented-thumb); border:1px solid var(--line); inset:-1px;
 }
 .dark .reading-feed {
   --feed-teal: #8fccc1;
@@ -103,7 +111,7 @@
 
 
 /* X uses one byline and a separate avatar column, including in the mixed feed. */
-.reading-feed:has([data-feed="x"][aria-pressed="true"]) { max-width:600px; }
+.reading-feed:has([data-feed="x"][aria-pressed="true"]) { --feed-width:600px; }
 .reading-feed:has([data-feed="x"][aria-pressed="true"]) .feed-list:not(:empty) {
   border-inline:1px solid var(--line); border-top:1px solid var(--line); margin-top:12px;
 }
@@ -214,7 +222,6 @@
 .feed-asset :is(a,video):focus-visible { outline-offset:-4px; }
 
 @media (prefers-reduced-motion:no-preference) {
-  .feed-toolbar .segmented button { transition:background-color .18s ease-out,box-shadow .2s var(--easing),color .18s ease-out; }
   .feed-save svg, .feed-poster span { transition:transform .18s var(--easing); }
   .feed-item[aria-busy="true"] .feed-save svg { transform:rotate(45deg); }
   @media (hover:hover) {

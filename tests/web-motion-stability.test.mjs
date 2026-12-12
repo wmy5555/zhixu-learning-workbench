@@ -107,3 +107,125 @@ test('retry and follow-on research controls are replaced when their meaning chan
   const retryButton=h.button;h.render(outcome('failed',{error:'新的合成错误',extractionSaved:true}));assert.equal(h.button,retryButton);assert.match(h.status,/新的合成错误/);
   assert.equal(h.render(outcome('running',{research:true})),true);
 });
+
+test('切换分类只移动一个选中底色，途中反向从当前位置接续，开启减少动效马上取消',()=>{
+  const preference=events({matches:false});
+  const document={hidden:false,createElement(){
+    return {offsetTop:1,offsetWidth:52,setAttribute(){},remove(){marker=null;},
+      getBoundingClientRect:()=>({left:x,top:1,width:52}),
+      animate(frames){const animation={frames,cancel(){this.cancelled=true;}};
+        animations.push(animation);return animation;}};
+  }};
+  const source=fs.readFileSync(new URL('../public/web/switch-motion.mjs',import.meta.url),'utf8');
+  const {selectTab,revealTab}=vm.runInNewContext(
+    source.replaceAll('export ','')+'\n({selectTab,revealTab})',{document,matchMedia:()=>preference});
+  let marker=null,x=24;
+  const animations=[],scrolls=[];
+  const tabs=[0,100,200].map(left=>({
+    offsetWidth:100,offsetLeft:left,clientTop:0,pressed:'false',
+    setAttribute(key,value){assert.equal(key,'aria-pressed');this.pressed=value;},
+    getBoundingClientRect:()=>({left,top:0,width:100}),
+    append(node){marker=node;node.parentElement=this;},
+  }));
+  const group={clientWidth:230,scrollWidth:300,scrollLeft:0,
+    scrollTo(options){scrolls.push(options);},
+    querySelector(selector){return selector==='.zx-indicator'?marker:tabs.find(t=>t.pressed==='true')||null;}};
+  const choose=index=>selectTab(group,tabs[index]||null,'aria-pressed');
+  selectTab(group,tabs[0],'aria-pressed',false);
+  const original=marker;
+  choose(1);
+  assert.equal(animations[0].frames[0].transform,'translate(-100px,0px) scaleX(1)');
+  x=59;
+  choose(0);
+  assert.equal(animations[0].cancelled,true);
+  assert.equal(animations[1].frames[0].transform,'translate(35px,0px) scaleX(1)');
+  assert.equal(marker,original);
+  assert.deepEqual(tabs.map(t=>t.pressed),['true','false','false']);
+  preference.matches=true;preference.emit('change');
+  assert.equal(animations[1].cancelled,true);
+  choose(2);choose(2);assert.equal(animations.length,2);
+  revealTab(group,tabs[1]);assert.equal(scrolls.length,0);
+  revealTab(group,tabs[2]);assert.equal(scrolls[0].behavior,'instant');
+  choose(null);assert.equal(marker,null);
+  assert.ok(tabs.every(tab=>tab.pressed==='false'));
+});
+
+test('窄屏反向选择打断待执行的滚动，缩窗显露选中项，手动横滚不回弹',()=>{
+  let callback,observed,stopped=false,queued=null,left=0;
+  const current={offsetLeft:134,offsetWidth:66};
+  const group={
+    clientWidth:172,scrollWidth:500,querySelector:()=>current,
+    get scrollLeft(){return left;},set scrollLeft(x){left=x;queued=null;},
+    scrollTo(options){if(options.behavior==='instant')this.scrollLeft=options.left;else queued=options.left;},
+  };
+  const context={innerWidth:1360,document:{hidden:false},ResizeObserver:class{
+    constructor(fn){callback=fn;}
+    observe(node){observed=node;}
+    disconnect(){stopped=true;}
+  }};
+  const source=fs.readFileSync(new URL('../public/web/switch-motion.mjs',import.meta.url),'utf8');
+  const {revealTab,watchTabResize}=vm.runInNewContext(
+    source.replaceAll('export ','')+'\n({revealTab,watchTabResize})',context);
+  const stop=watchTabResize(group);
+  assert.equal(observed,group);
+  revealTab(group,{offsetLeft:345,offsetWidth:66});
+  assert.ok(queued>0);
+  revealTab(group,{offsetLeft:0,offsetWidth:66});
+  assert.equal(queued,null);assert.equal(left,0);
+  context.innerWidth=390;callback();
+  assert.equal(left,44);assert.equal(queued,null);
+  group.scrollLeft=175;callback();
+  assert.equal(left,175);
+  stop();assert.ok(stopped);
+});
+
+test('换批保留键盘顺序，复用同规格文字封面的行高并在绘制前按实际尺寸校正',()=>{
+  const rows=[],observed=new Set(),compact={matches:false};
+  let resize,moves=0,reads=0;
+  function insert(el,before){
+    if(el.isConnected)el.remove();
+    rows.splice(before?rows.indexOf(before):rows.length,0,el);moves++;
+  }
+  const grid={addEventListener(){},classList:{add(){}},insertBefore:insert,moveBefore:insert,
+    get lastElementChild(){return rows.at(-1);}};
+  function card(id){
+    return {dataset:{id},style:{},hidden:false,
+      get offsetHeight(){reads++;return 200;},
+      get isConnected(){return rows.includes(this);},
+      get previousElementSibling(){return rows[rows.indexOf(this)-1];},
+      remove(){rows.splice(rows.indexOf(this),1);},
+      querySelector(selector){
+        if(selector==='.zx-art')return id.length===1;
+        if(selector==='.zx-poster'&&id.startsWith('p'))return {dataset:{length:'medium'}};
+        return null;
+      }};
+  }
+  const document={createElement:()=>({content:{},set innerHTML(s){this.content.children=s.trim().split(' ').map(card);}})};
+  const source=fs.readFileSync(new URL('../public/web/discovery-grid.mjs',import.meta.url),'utf8');
+  const create=vm.runInNewContext(source.replace(/^import .*;$/m,'').replace('export ','')+'\ncreateTopicGrid',{
+    document,matchMedia:()=>compact,motionAllowed:()=>false,stopMotion(){},ResizeObserver:class{
+      constructor(fn){resize=fn;}
+      observe(el){observed.add(el);}unobserve(el){observed.delete(el);}disconnect(){observed.clear();}
+    }});
+  const cards=create(grid,({key})=>key+' ');
+  const render=(ids,change)=>{
+    const keys=ids?ids.split(' '):[];
+    cards.render(keys.map(key=>({key})),change);
+    assert.deepEqual(rows.filter(el=>!el.hidden).map(el=>el.dataset.id),keys);
+    assert.equal(observed.size,rows.length);
+  };
+  render('a b p0 c d p1 e f p2 g h p3');
+  moves=reads=0;
+  render('d e p1 f g p2 h a p3 b c p4','shuffle');
+  assert.ok(moves<=6);assert.equal(reads,0);
+  const poster=rows.find(el=>el.dataset.id==='p4');
+  assert.equal(poster.style.gridRowEnd,'span 112');
+  compact.matches=true;
+  resize([{target:poster,borderBoxSize:[{blockSize:252}]}]);
+  assert.equal(poster.style.gridRowEnd,'span 134');
+  render('h p4 note c','shuffle');
+  assert.equal(rows.find(el=>el.dataset.id==='note').style.gridRowEnd,undefined);
+  render('','hide');assert.equal(cards.count,0);assert.equal(rows.length,8);
+  render('c h','undo');assert.equal(cards.count,2);
+  cards.close();assert.equal(observed.size,0);
+});

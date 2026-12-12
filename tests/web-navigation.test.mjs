@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { holdPage } from '../public/web/navigation.mjs';
 
 const source=fs.readFileSync(new URL('../public/web/main.mjs',import.meta.url),'utf8');
 function navigation({route='capture',accepted=false}={}) {
@@ -46,4 +47,27 @@ test('history entries with the same fragment leave the current draft untouched',
   const nav=navigation();const pop=nav.emit('popstate'),hash=nav.emit('hashchange');
   nav.decisions.forEach(resolve=>resolve());await Promise.all([pop,hash]);
   assert.equal(nav.calls.length,0);assert.equal(nav.state.dirty,true);
+});
+
+test('慢加载时只保留推荐和动态按钮可用，切走再反点仍只有一个当前频道',()=>{
+  function group(...children) {
+    const node={children,inert:false};
+    for(const child of children)child.parentElement=node;
+    return node;
+  }
+  const buttons=['discover','feed'].map(route=>({
+    dataset:{route},inert:false,
+    setAttribute(name,value){this[name]=value;},
+    removeAttribute(name){delete this[name];},
+  }));
+  const channels=group(...buttons),filters=group(),cards=group(),footer=group();
+  const bar=group(channels,filters),page=group(bar,cards),main=group(page,footer);
+  main.querySelector=key=>key==='.zx-channels'?channels:null;
+  for(const route of ['feed','learn','discover']){
+    holdPage(main,route);
+    assert.ok([filters,cards,footer].every(node=>node.inert));
+    if(route==='learn'){assert.equal(main.inert,true);continue;}
+    assert.ok([main,page,bar,channels,...buttons].every(node=>!node.inert));
+    assert.deepEqual(buttons.filter(b=>b['aria-current']==='page').map(b=>b.dataset.route),[route]);
+  }
 });

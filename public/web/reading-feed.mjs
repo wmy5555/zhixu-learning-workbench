@@ -1,7 +1,8 @@
+import { play, selectTab } from './switch-motion.mjs';
 import { channel } from './navigation.mjs';
 import { escape as e } from './markdown.mjs';
 import { empty, notify } from './ui.mjs';
-import { article } from './feed-article.mjs';
+import { article, excerptLength } from './feed-article.mjs';
 import { createConnections } from './reading-connections.mjs';
 
 const endpoint = '/api/reading-feed';
@@ -22,13 +23,16 @@ function day(row) {
 }
 
 export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
-  let connections, data, host, observer;
+  let connections, data, host, observer, visit = 0;
   let rows = [], shown = 0, filter = 'all';
   const positions = new Map(), scrolls = new Map();
+  // Only reuse small, unchanged lists during this visit. Never keep playing
+  // media, a writing state or an arbitrarily long scrollback alive offscreen.
+  const panels = new Map();
   const expanded = new Set(), stale = new Set(), blocked = new Set();
   const updating = new Map(), writing = new Map();
   const included = () => filter === 'all' ? sources : [filter];
-  const mounted = () => host?.isConnected && !api.getContext().practiceId;
+  const mounted = () => host?.isConnected && !host.closest?.('[data-navigating]') && !api.getContext().practiceId;
   const pending = () => included().some(key => updating.has(key));
   const available = source => {
     const state = data.sources[source];
@@ -49,6 +53,19 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   function remember() {
     positions.set(filter, rows.slice(0,shown).map(row => row.id));
   }
+  // Lay out up to twelve short items or about four long excerpts at a time.
+  // The near-end observer appends another batch if the screen is still empty.
+  function batchEnd(start) {
+    const limit=Math.min(rows.length,start+pageSize);
+    let text=0;
+    for(let i=start;i<limit;i++){
+      const row=rows[i];
+      const limitForRow=excerptLength[row.source];
+      text+=row.media?.length ? limitForRow : Math.min(row.body?.length || row.title?.length || 0,limitForRow);
+      if(i-start>=3 && text>=4*excerptLength.aihot)return i+1;
+    }
+    return limit;
+  }
   // The router restores scrollY after mounting. Keep each filter's loaded
   // prefix in its original order, including on the way back from the reader.
   function restore() {
@@ -57,7 +74,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
     const retained = (positions.get(filter) || []).map(id => byId.get(id)).filter(Boolean);
     const rendered = new Set(retained.map(row => row.id));
     rows = retained.concat(ordered.filter(row => !rendered.has(row.id)));
-    shown = Math.min(rows.length, Math.max(pageSize, retained.length));
+    shown = Math.max(batchEnd(0),retained.length);
   }
   function card(row) {
     return article(row, expanded.has(row.id), writing.get(row.id), connections.find(row));
@@ -115,6 +132,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
 
   function leave() {
     if (mounted()) return;
+    panels.clear();
     observer?.disconnect();
     document.removeEventListener('visibilitychange', observe);
     window.removeEventListener('zhixu:web-page', leave);
@@ -123,7 +141,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
 
   function append(focusNew) {
     const start = shown;
-    shown = Math.min(start + pageSize, rows.length);
+    shown = batchEnd(start);
     const list = host.querySelector('.feed-list');
     if (shown > start) list.insertAdjacentHTML('beforeend', renderRows(start, shown));
     controls();
@@ -136,6 +154,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   }
 
   function reset() {
+    panels.clear();
     restore();
     host.querySelector('.feed-list').innerHTML = renderRows(0, shown);
     controls();
@@ -196,6 +215,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   }
 
   async function request(keys, more, focused = false) {
+    panels.clear();
     const origin = host;
     const scope = filter;
     observer?.disconnect();
@@ -215,11 +235,11 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   }
 
   function feedback(node, frames, duration = 200) {
-    if (!node?.animate || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    node.animate(frames,{duration,easing:'cubic-bezier(.2,.8,.2,1)'});
+    play(node,frames,duration);
   }
 
   function redrawItem(id, restore) {
+    panels.clear();
     if (!mounted()) return;
     const node = [...host.querySelectorAll('article[data-id]')].find(el => el.dataset.id === id);
     if (!node) return;
@@ -271,20 +291,44 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
     }
   }
 
+  function switchSource(action, button) {
+    const list = host.querySelector('.feed-list');
+    const reusable = list.isConnected && shown <= pageSize && !updating.size && !writing.size &&
+      !list.querySelector('video,.feed-assets');
+    if (reusable) panels.set(filter,{list,rows,shown});
+    remember();
+    const top=globalThis.scrollY || 0;
+    scrolls.set(filter,top);
+    filter = action;
+    const tabs = host.querySelector('.feed-toolbar .segmented');
+    if (tabs) selectTab(tabs,button,'aria-pressed');
+    host.querySelector('.feed-note').hidden = filter === 'aihot';
+    const saved = panels.get(filter);
+    if (saved) {
+      panels.delete(filter);
+      rows = saved.rows;
+      shown = saved.shown;
+      list.replaceWith(saved.list);
+    } else {
+      restore();
+      const next = reusable ? list.cloneNode(false) : list;
+      next.innerHTML = renderRows(0,shown);
+      if (reusable) list.replaceWith(next);
+    }
+    controls();
+    observe();
+    feedback(host.querySelector('.feed-list'),[{opacity:.8,transform:'translateY(5px)'},{opacity:1,transform:'none'}],165);
+    const target=scrolls.get(filter)||0;
+    if(target!==top)globalThis.scrollTo?.({top:target,behavior:'instant'});
+  }
+
   function click(event) {
     const button = event.target.closest('[data-feed]');
     if (!button || button.disabled || api.getContext().practiceId) return;
     const action = button.dataset.feed;
     if (Object.hasOwn(labels, action)) {
       if (filter === action) return;
-      remember();
-      scrolls.set(filter, globalThis.scrollY || 0);
-      filter = action;
-      for (const tab of host.querySelectorAll('.segmented button')) tab.setAttribute('aria-pressed', String(filter === tab.dataset.feed));
-      host.querySelector('.feed-note').hidden = filter === 'aihot';
-      reset();
-      feedback(host.querySelector('.feed-list'),[{opacity:.55,transform:'translateY(5px)'},{opacity:1,transform:'none'}]);
-      globalThis.scrollTo?.({ top: scrolls.get(filter) || 0, behavior: 'instant' });
+      switchSource(action,button);
     } else if (action === 'refresh' || action === 'retry') {
       const keys = included().filter(key => action === 'refresh' || data.sources[key].error);
       if (!pending()) request(keys, false);
@@ -305,11 +349,16 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   }
 
   async function page() {
+    const current = ++visit;
     if (api.getContext().practiceId) return { html:empty('关注动态仅在正式库开放', '退出练习后即可使用。') };
     observer?.disconnect();
+    panels.clear();
     remember();
     if (!updating.size && !writing.size) {
       const next = await api.get(endpoint);
+      // An earlier channel switch can finish after a newer visit. Do not let
+      // that response replace the live rows behind the new page's controls.
+      if (current !== visit) return {html:''};
       for (const key of sources) {
         if (next.sources[key].cursor !== data?.sources[key].cursor) {
           stale.delete(key);
@@ -335,6 +384,8 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
       bind() {
         host = document.querySelector('#main .reading-feed');
         host.onclick = click;
+        const tabs=host.querySelector('.feed-toolbar .segmented');
+        if(tabs)selectTab(tabs,tabs.querySelector('[aria-pressed="true"]'),'aria-pressed',false);
         host.addEventListener?.('error', event => {
           if (event.target.matches?.('.feed-avatar img')) event.target.remove();
           const slot = event.target.closest?.('.feed-asset');

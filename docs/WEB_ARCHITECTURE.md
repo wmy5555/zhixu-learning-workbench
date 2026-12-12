@@ -18,6 +18,8 @@ flowchart LR
 [用户入口与直达地址](WEB-FEATURES.md#功能入口)对应 `navigation.mjs` 的主导航和二级导航。默认进入 `#discover`。情景和原帖同属「发现」。接续、安排、练习、主题、学习记录和专注属于「学习」。个人记录、作品、对话、原文与输出属于「我的库」。阅读、编辑和搜索可以通过独立链接返回。
 
 - `journey.mjs` 装配发现、动态、学习和个人记录。选用已有材料时仅将用户选中的来源用于本地出题。
+- `navigation.mjs` 保留主导航和同栏按钮，`switch-motion.mjs` 控制选中底色、滚动定位和动效中断。跨栏目时二级导航随正文一起切换。
+- `discovery-grid.mjs` 按话题复用卡片，并用实际高度计算瀑布流位置。`cover-headline.mjs` 依据 X 帖文和 AIHOT 资讯提取中文要点或拟出阅读问题，缺少信息时跳过推荐。`text-cover.mjs` 在本机排版。原帖和练习问题分开，文字封面不写入学习记录。
 - `scenarios.mjs` 负责情景及题目，`story-page.mjs` 呈现问题、提示、判断和作品，复用同一份情景快照回看。
 - `quick-chat.mjs` 管理本机对话列表、重开和同意发送。资料范围及持久化见[问知序](ARCHITECTURE.md#问知序)。
 

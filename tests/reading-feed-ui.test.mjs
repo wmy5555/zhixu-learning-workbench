@@ -336,3 +336,35 @@ test('原站评分、作者、引用和互动内容只显示真实的安全文�
   assert.match(html,/&lt;input&gt; 回复/);
   assert.doesNotMatch(html,/<img|<input/);
 });
+
+test('长帖子按首屏分批排版，继续加载和切回来源都保持已读前缀',async t=>{
+  const posts=rows(17).map(item=>({...item,body:item.body+'𠮷'.repeat(430)}));
+  const {list,nearEnd,click,requests}=await mount(t,snapshot(...posts));
+  click('x');
+  const count=()=>list.innerHTML.match(/<article\b/g)?.length;
+  assert.equal(count(),4);
+  assert.match(list.innerHTML,/𠮷…/u);
+  assert.doesNotMatch(list.innerHTML,/[\ud800-\udfff]/u);
+  const first=list.innerHTML;
+  nearEnd();
+  assert.ok(list.innerHTML.startsWith(first));
+  assert.equal(count(),8);
+  const read=list.innerHTML;
+  click('all');click('x');
+  assert.equal(list.innerHTML,read);
+  nearEnd();nearEnd();nearEnd();
+  assert.equal(count(),17);
+  assert.deepEqual(requests,[]);
+});
+
+test('迟到的动态请求不能覆盖再次进入页面时收到的新帖子',async()=>{
+  const slow=Promise.withResolvers();
+  let reads=0;
+  const api={getContext:()=>({}),get:()=>++reads===1?slow.promise:snapshot({...news,id:'new',title:'新帖'})};
+  const feed=createReadingFeed(api,()=>{});
+  const earlier=feed.page();
+  const current=await feed.page();
+  assert.match(current.html,/新帖/);
+  slow.resolve(snapshot({...news,id:'old',title:'旧帖'}));
+  assert.equal((await earlier).html,'');
+});

@@ -9,7 +9,8 @@ import {createLibraryPage} from '../public/web/library-page.mjs';
 import {createStudyWorkspace} from '../public/web/study-workspace.mjs';
 import {createReaderData, sameReaderData} from '../public/web/reader-data.mjs';
 import {reader, updateReader} from '../public/web/reader.mjs';
-import {busy, list, routeButton} from '../public/web/ui.mjs';
+import {busy, empty, list, routeButton} from '../public/web/ui.mjs';
+import {holdPage} from '../public/web/navigation.mjs';
 const source=fs.readFileSync(new URL('../public/web/main.mjs',import.meta.url),'utf8');
 const root = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
 function declaration(name) {
@@ -24,7 +25,7 @@ function harness(api){
  const state={boot:{notes:[]},readerReturn:'library',route:'today',sequence:0,dirty:false,saving:0,scroll:new Map()},window={scrollY:0,scrollTo({top}){this.scrollY=top;},dispatchEvent(){}};
  const page=async()=>({html:'reader'});
  const sandbox={state,window,document:{documentElement:{classList:{toggle(){},remove(){}}}},history:{pushState(){},replaceState(){}},matchMedia:()=>({matches:true}),CustomEvent:class{},api:{getContext:()=>context,get:async()=>({})},onboarding:{travelling:false,prepareRoute:async()=>{}},focus:{capture(){},mount(){}},study:{leave(){},page},shell(){},$:()=>main,$$:()=>[],notify(){},confirm:async()=>true,empty:(_title,message)=>{throw Error(message);},btn(){},link(){},springEnter(){},parity:{},management:{},readPage:page};
- Object.assign(sandbox, { reader, updateReader, sameReaderData, list, endpoint, busy });
+ Object.assign(sandbox, { reader, updateReader, sameReaderData, list, endpoint, busy, holdPage });
  if (api) sandbox.api = api;
  else sandbox.api.get = async url => {
    if (url === '/api/bootstrap') return { notes: [] };
@@ -43,6 +44,99 @@ function harness(api){
  vm.runInContext(navigation+';const bootstrap=createBootstrapLoader(api,state);globalThis.goPage=go;globalThis.refresh=refreshBoot;globalThis.act=actions;globalThis.process=processSource;',sandbox);
  return {sandbox,counts,context,main,window};
 }
+test('快速切换时只有最后一次请求能发布二级导航，加载完成不抢走用户移开的焦点',async()=>{
+ const {sandbox,main,window,counts}=harness();
+ const first=Promise.withResolvers(),last=Promise.withResolvers(),published=[];
+ sandbox.journey={discover:()=>({html:'推荐'}),learn:()=>first.promise,mine:()=>last.promise};
+ await sandbox.goPage('discover');
+ const original=main.childNodes[0],loading=counts.loading;
+ const doc=sandbox.document,nextControl={};
+ main.focus=()=>{doc.activeElement=main;};
+ doc.activeElement={};
+ sandbox.shell=hold=>{
+  const target=sandbox.state.route;
+  assert.ok(hold);
+  return ()=>published.push(target);
+ };
+ window.scrollY=375;
+ const openLearn=sandbox.goPage('learn');
+ await new Promise(setImmediate);
+ const openMine=sandbox.goPage('mine/works');
+ await new Promise(setImmediate);
+ doc.activeElement=nextControl;
+ first.reject(Error('迟到的失败'));
+ assert.equal(await openLearn,false);
+ assert.equal(main.childNodes[0],original);
+ assert.equal(main.inert,true);
+ assert.equal(main.dataset.navigating,'');
+ assert.deepEqual(published,[]);
+ last.resolve({html:'作品'});
+ assert.equal(await openMine,true);
+ assert.deepEqual(published,['mine/works']);
+ assert.equal(main.dataset.route,'mine/works');
+ assert.equal(main.inert,false);
+ assert.equal(main.dataset.navigating,undefined);
+ assert.equal(counts.loading,loading);
+ assert.equal(doc.activeElement,nextControl);
+ assert.equal(sandbox.state.scroll.get('discover'),375);
+ assert.equal(sandbox.state.scroll.has('learn'),false);
+});
+
+test('加载失败释放旧页面，键盘可到达重试入口，重试成功恢复同一目标',async()=>{
+ const {sandbox,main,window}=harness();
+ const events=[];
+ const doc=sandbox.document;
+ main.focus=()=>{doc.activeElement=main;};
+ Object.assign(sandbox,{empty,link:routeButton,CustomEvent,journey:{
+  discover:()=>({html:'推荐'}),learn:()=>{throw Error('合成读取失败');},
+ }});
+ await sandbox.goPage('discover');
+ window.dispatchEvent=event=>events.push(event);
+ doc.activeElement={};
+ assert.equal(await sandbox.goPage('learn'),false);
+ assert.equal(events.length,1);
+ assert.equal(events[0].type,'zhixu:web-page');
+ assert.equal(events[0].detail.failed,true);
+ assert.equal(doc.activeElement,main);
+ assert.equal(main.inert,false);
+ assert.equal(main.dataset.navigating,undefined);
+ assert.match(main.childNodes[0].html,/合成读取失败.*data-action="reload"/);
+ sandbox.journey.learn=()=>({html:'学习'});
+ assert.equal(await sandbox.act({dataset:{action:'reload'},closest:()=>null}),true);
+ assert.equal(main.dataset.route,'learn');
+ assert.equal(main.childNodes[0].html,'学习');
+ assert.equal(events.length,2);
+ assert.equal(events[1].detail,null);
+});
+
+test('重试期间切换到收集页，旧请求不会覆盖资料、重载页面或询问放弃新草稿',async()=>{
+ const {sandbox,main}=harness();
+ const refresh=Promise.withResolvers();
+ sandbox.api.get=()=>refresh.promise;
+ const retry=sandbox.act({dataset:{action:'reload'},closest:()=>null});
+ await sandbox.goPage('capture');
+ const original=main.childNodes[0],boot=sandbox.state.boot;
+ sandbox.state.dirty=true;
+ sandbox.confirm=()=>assert.fail('旧重试不得询问放弃新草稿');
+ refresh.resolve({notes:['旧页数据']});
+ await retry;
+ assert.equal(sandbox.state.boot,boot);
+ assert.equal(sandbox.state.dirty,true);
+ assert.equal(main.childNodes[0],original);
+});
+
+test('重试失败只在原页面报错，离开后不会在新页面报旧错误',async()=>{
+ const {sandbox}=harness();
+ const reload=()=>sandbox.act({dataset:{action:'reload'},closest:()=>null});
+ const slow=Promise.withResolvers();
+ sandbox.api.get=()=>slow.promise;
+ const pending=reload();
+ await sandbox.goPage('capture');
+ slow.reject(Error('旧重试失败'));
+ assert.equal(await pending,false);
+ await assert.rejects(reload(),/旧重试失败/);
+});
+
 test('returning from a reader restores the same library nodes without requests, loading screen or rebinding',async()=>{
  const h=harness();await h.sandbox.goPage('library');const nodes=h.main.childNodes;nodes[0].filter='saved query';nodes[0].expanded=true;h.window.scrollY=320;
  assert.equal(await h.sandbox.goPage('read/one'),true);

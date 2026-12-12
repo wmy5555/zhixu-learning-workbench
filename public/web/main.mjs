@@ -1,4 +1,4 @@
-import { mountShell, updateShell } from './navigation.mjs';
+import { mountShell, updateShell, holdPage } from './navigation.mjs';
 import { createJourney } from './journey.mjs';
 import { mountQuickChat } from './quick-chat.mjs';
 import { softwareUpdateHTML, mountSoftwareUpdate } from './software-update.mjs';
@@ -13,7 +13,7 @@ import { reader, updateReader } from './reader.mjs';
 import { createReaderData, sameReaderData } from './reader-data.mjs';
 import { readerMenu } from './reader-actions.mjs';
 import { processOutcome, createProcessOutcomeRenderer } from './process-outcome.mjs';
-import { springEnter } from './cds/motion-bridge.mjs';
+import { play } from './switch-motion.mjs';
 import { mountNoteEditor, noteEditSession } from './note-editor.mjs';
 import { createLibraryPage } from './library-page.mjs';
 import { createSearchPage } from './search-page.mjs';
@@ -61,13 +61,14 @@ const study = createStudyWorkspace({
     });
   },
 });
-function shell() {
-  updateShell(state.route, Boolean(api.getContext().practiceId || onboarding.active));
+function shell(holdLayout=false) {
+  const publish=updateShell(state.route, Boolean(api.getContext().practiceId || onboarding.active), holdLayout);
   const theme = $('#theme'), dark = document.documentElement.classList.contains('dark');
   if (!theme.querySelector('.theme-icon')) theme.innerHTML = `<span class="theme-icon theme-sun" aria-hidden="true">${icon('sun')}</span><span class="theme-icon theme-moon" aria-hidden="true">${icon('moon')}</span>`;
   theme.setAttribute('aria-pressed', String(dark));
   theme.setAttribute('aria-label', dark ? '切换日间模式' : '切换夜间模式');
   theme.title = dark ? '切换日间模式' : '切换夜间模式';
+  return publish;
 }
 function createBootstrapLoader(api, state) {
   let nextRead = 0, publishedRead = 0, ready;
@@ -123,7 +124,7 @@ async function go(route, { replace = false, force = false, guide = false, speed 
   dialogs.forEach(dialog=>dialog.isConnected&&dialog.close());
   focus.capture();
   state.dirty = false;
-  state.scroll.set(state.route, window.scrollY);
+  if (main.dataset.navigating===undefined) state.scroll.set(state.route, window.scrollY);
   if (route !== state.route) {
     if (route.startsWith('story/')) state.storyFrom=/^(discover|feed|mine|learn|work)(\/|$)/.test(state.route) ? state.route : 'discover';
     const version = api.getContext().version;
@@ -134,35 +135,66 @@ async function go(route, { replace = false, force = false, guide = false, speed 
   }
   state.route = route || 'discover';
   const sequence = ++state.sequence;
+  const initialFocus = document.activeElement;
+  const focusPage = () => {
+    // A keyboard user may already have tabbed to another control during the read.
+    if (document.activeElement===initialFocus || document.activeElement===document.body) main.focus({preventScroll:true});
+  };
   document.documentElement.classList.toggle('reading-mode', state.route.startsWith('read/'));
   if (replace) history.replaceState(null,'',`#${state.route}`); else history.pushState(null,'',`#${state.route}`);
-  shell();
-  delete $('#main').dataset.route;
   const immediateReader=state.route.startsWith('read/')&&readerData.peek(state.route.split('/')[1],state.boot);
-  if(!cachedLibrary&&!immediateReader)$('#main').innerHTML = '<div class="page-loading" role="status"><span></span>正在把内容放到书桌上…</div>';
+  // Keep the last painted page until the new one is ready. Disable its actions,
+  // never keep it on screen across a change of vault or practice context.
+  const fetching=!cachedLibrary && !immediateReader;
+  const hold=fetching && !guide && fromVersion===api.getContext().version &&
+    /^(discover|feed|learn|mine)(\/|$)/.test(main.dataset.route);
+  const publishTabs=shell(hold);
+  if (hold) {
+    holdPage(main,state.route);
+    main.dataset.navigating = '';
+  } else if (fetching) {
+    delete main.dataset.route;
+    main.innerHTML = '<div class="page-loading" role="status"><span></span>正在把内容放到书桌上…</div>';
+  }
   try {
     const [view,id] = state.route.split('/');
     const page = cachedLibrary?null:await ({
       discover:()=>journey.discover(), feed:()=>journey.feed(), story:()=>journey.story(id),
       learn:()=>journey.learn(), mine:()=>journey.mine(id), work:()=>journey.work(id),
       today:todayPage, capture:capturePage, library:library.page, read:()=>readPage(id), edit:()=>editPage(id), study:()=>study.page(id), topics:topicsPage, search:search.page, output:outputPage, settings:settingsPage, jobs:parity.jobs, relations:parity.relations, history:parity.history, manage:()=>management.page(id), focus:focus.page }[view] || todayPage)();
-    if (sequence !== state.sequence) {ghost?.remove();main.style.opacity='';return false;}
+    if (sequence !== state.sequence) {ghost?.remove();return false;}
+    publishTabs?.();
+    main.inert=false;
+    delete main.dataset.navigating;
+    main.dataset.route=state.route;
     if(cachedLibrary)main.replaceChildren(...cachedLibrary);
     else{main.innerHTML=page.html;page.bind?.();}
     libraryVisit?.remember(main);
-    $('#main').dataset.route=state.route;
     focus.mount();
-    $('#main').focus({preventScroll:true});
+    focusPage();
     window.scrollTo({top:state.scroll.get(route)||0,behavior:'instant'});
     if(ghost){main.style.opacity='';const out=ghost.animate([{opacity:1},{opacity:0}],{duration:460/speed,fill:'forwards',easing:'ease-in-out'}),incoming=main.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:600/speed,easing:'cubic-bezier(.22,1,.36,1)'});await Promise.allSettled([out.finished,incoming.finished]);ghost.remove();}
-    else if(!reduce&&!cachedLibrary&&view!=='read')springEnter(main,undefined,6,.998);
+    else if(!reduce&&!cachedLibrary&&view!=='read'){
+      // Only animate incoming content. A long-lived <main> would accumulate
+      // overlapping entrances, move fixed controls and flash on rapid navigation.
+      const incoming = main.querySelector('.zx-grid,.zx-hub,.zx-story,.feed-list') || main.firstElementChild;
+      if (incoming) play(incoming,[{opacity:.8,transform:'translateY(5px)'},{opacity:1,transform:'none'}],175);
+    }
     window.dispatchEvent(new CustomEvent('zhixu:web-page'));
     return true;
   } catch(error) {
-    ghost?.remove();main.style.opacity='';
+    ghost?.remove();
     if (sequence !== state.sequence) return false;
-    $('#main').innerHTML = empty('这次没有顺利打开',error.message,btn('重新读取','reload','primary')+link('回到知识库','library','text-button'));
-    $('#main').dataset.route=state.route;
+    main.style.opacity='';
+    publishTabs?.();
+    main.inert=false;
+    delete main.dataset.navigating;
+    main.innerHTML = empty('这次没有顺利打开',error.message,btn('重新读取','reload','primary')+link('回到知识库','library','text-button'));
+    main.dataset.route=state.route;
+    focusPage();
+    // The old page must release its observers even if the new one failed.
+    window.dispatchEvent(new CustomEvent('zhixu:web-page',{detail:{failed:true}}));
+    return false;
   }
 }
 function watchForm(form) { const changed=()=>{form.dataset.dirty='true';state.dirty=true;};form.addEventListener('input',changed);form.addEventListener('change',changed); }
@@ -435,7 +467,22 @@ async function actions(control) {
   if(action==='theme'||action==='set-light'||action==='set-dark') {
     window.setWebTheme(action==='theme'?!window.getWebTheme():action==='set-dark');return;
   }
-  if(action==='reload') {if(state.dirty&&!await confirm('刷新前放弃输入？','当前输入还没有保存。','放弃并刷新'))return;state.dirty=false;await refreshBoot();return go(state.route,{replace:true});}
+  if(action==='reload') {
+    const {sequence,route}=state;
+    if(state.dirty&&!await confirm('刷新前放弃输入？','当前输入还没有保存。','放弃并刷新'))return false;
+    if(sequence!==state.sequence)return false;
+    state.dirty=false;
+    let snapshot;
+    try { snapshot=await bootstrap.read(); }
+    catch(error) {
+      if(sequence!==state.sequence)return false;
+      throw error;
+    }
+    if(sequence!==state.sequence || snapshot.version!==api.getContext().version)return false;
+    library.invalidate();
+    bootstrap.publish(snapshot);
+    return go(route,{replace:true});
+  }
   if(action==='generate') {state.boot.today=await api.post('/api/today/generate');return go('today',{replace:true});}
   if(action==='start-plan') {const plan=pendingPlan(state.boot.today).items.find(item=>item.id===id);if(plan)return study.start(plan.noteId,plan.id);return;}
   if(action==='start-note')return study.start(id);
@@ -509,7 +556,9 @@ document.addEventListener('click',event=>{
   const control=event.target.closest('[data-action]');if(!control)return;
   if(event.defaultPrevented||['library-filter','member-up','member-down','member-remove','topic-add-member','confirm-merge','confirm-links','capture-draft','history-prev','history-next','accent-default','export-usage','restore-confirm','focus-export'].includes(control.dataset.action))return;
   const readerToggle=['reader-size','reader-focus'].includes(control.dataset.action);
-  busy(readerToggle?null:control,()=>actions(control));
+  const tab=control.dataset.action==='navigate' && control.closest('#sidebar,#subnav,.zx-channels');
+  if(tab && control.dataset.route===state.route && (control.hasAttribute('aria-current') || $('#main').inert))return;
+  busy(readerToggle||tab?null:control,()=>actions(control));
 });
 document.addEventListener('keydown',event=>{
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;

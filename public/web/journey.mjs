@@ -1,3 +1,6 @@
+import { textCover } from './text-cover.mjs';
+import { createTopicGrid } from './discovery-grid.mjs';
+import { selectTab, revealTab, watchTabResize } from './switch-motion.mjs';
 import { escape as e } from './markdown.mjs';
 import { icon, button, routeButton as link, modal, notify, empty, busy } from './ui.mjs';
 import { pendingPlan } from './api.mjs';
@@ -8,13 +11,13 @@ import { storyPage } from './story-page.mjs';
 const attr = (label,role,extra='',css='') => `<button type="button" data-journey="${role}" class="${css}" ${extra}>${label}</button>`;
 const tag = (t,css='')=>`<span class="zx-tag ${css}">${e(t)}</span>`;
 const format = t => new Date(t).toLocaleDateString('zh-CN',{month:'short',day:'numeric'});
-const sourceName = t => ({x:'X 推荐',aihot:'AIHOT',note:'我的资料',story:t.topic})[t.origin];
 const on = (root,callback) => {
   root.addEventListener('click',event=>{
     const el=event.target.closest('[data-journey]');
     if(!el || !root.contains(el))return;
     event.preventDefault();
-    busy(el,()=>callback(el.dataset.journey,el));
+    const role=el.dataset.journey;
+    busy(['filter','shuffle','all'].includes(role)?null:el,()=>callback(role,el));
   });
 };
 
@@ -25,32 +28,12 @@ function art(t,css='') {
 }
 
 function tile(t) {
-  const isNews=t.origin!=='story';
-  const visual = isNews ? `<span class="zx-excerpt" data-source="${e(t.origin)}"><small>${icon(t.origin==='note'?'book':'file')}${sourceName(t)}</small><span dir="auto">${e(t.source.slice(0,140))}</span></span>` : art(t);
+  const visual = t.origin==='note'
+    ? `<span class="zx-excerpt"><small>${icon('book')}我的资料</small><span dir="auto">${e(t.source.slice(0,140))}</span></span>`
+    : t.origin==='story' ? art(t) : textCover(t);
   const open=link(visual+`<strong>${e(t.title)}</strong>`,'story/'+t.key,'zx-tile-open');
   return `<article class="zx-tile" data-id="${e(t.key)}">${open}
     <div class="zx-meta">${tag(t.topic)}${attr(icon('omit')+'不感兴趣','hide',`aria-label="不感兴趣，${e(t.title)}"`)}</div></article>`;
-}
-
-// Keep DOM and keyboard order left-to-right. A two-pixel row unit preserves every cover's native aspect.
-function masonry(grid) {
-  const tiles=[...grid.children];
-  const fit=()=>{
-    if(!grid.isConnected)return;
-    const bottom=innerWidth<730 ? 16 : 24;
-    const spans=tiles.map(tile=>Math.ceil((tile.getBoundingClientRect().height+bottom)/2));
-    tiles.forEach((tile,i)=>tile.style.gridRowEnd='span '+spans[i]);
-    grid.classList.add('arranged');
-  };
-  const observer=new ResizeObserver(fit);
-  tiles.forEach(tile=>observer.observe(tile));
-  grid.addEventListener('error',ev=>{if(ev.target.tagName==='IMG')ev.target.hidden=true;},true);
-  fit();
-  return ()=>observer.disconnect();
-}
-
-function runMotion(el, frames, duration=220) {
-  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)el.animate?.(frames,{duration,easing:'cubic-bezier(.16,1,.3,1)'});
 }
 
 function storyStrip(p) {
@@ -82,12 +65,32 @@ function selector(prefs,notes,write,ready) {
 
 function mix(stories, extras, offset) {
   const rotate = (items,step) => items.length ? [...items.slice(step%items.length),...items.slice(0,step%items.length)] : [];
-  const ordered=rotate(stories,offset*3);
-  const used=new Set();
-  const other=rotate(extras,offset).filter(t=>!used.has(t.title)&&used.add(t.title));
-  const group=ordered.slice();
-  other.slice(0,4).forEach((t,i)=>group.splice(2+i*3,0,t));
+  const group=rotate(stories,offset*3),used=new Set(),covers=new Set();
+  for(let i=0;i<extras.length && used.size<4;i++){
+    const item=extras[(offset+i)%extras.length];
+    if(used.has(item.title)||covers.has(item.coverLine))continue;
+    if(item.coverLine)covers.add(item.coverLine);
+    group.splice(2+used.size*3,0,item);
+    used.add(item.title);
+  }
   return group;
+}
+
+// Posts can span several pages of long text. Do this once per visit, before
+// touching the DOM. Yield only when a slower CPU has used half a 60 Hz frame.
+async function makeTopics(posts, isCurrent) {
+  const result=[];
+  let start=performance.now();
+  for(let i=0;i<posts.length;i++){
+    const topic=sourceTopic(posts[i]);
+    if(topic?.coverLine)result.push(topic);
+    if((i+1)%16===0 && globalThis.scheduler?.yield && performance.now()-start>=8){
+      await globalThis.scheduler.yield();
+      if(!isCurrent())break;
+      start=performance.now();
+    }
+  }
+  return result;
 }
 
 export function createJourney({api,state,go,refreshBoot}) {
@@ -100,7 +103,9 @@ export function createJourney({api,state,go,refreshBoot}) {
   const sources = async()=> (await api.get('/api/reading-feed')).items.filter(t=>t.body||t.source!=='x')
     .sort((a,b)=>Date.parse(b.discoveredAt || b.publishedAt)-Date.parse(a.discoveredAt || a.publishedAt));
   async function discover(){
+    const visit=state.sequence;
     const [data,posts]=await Promise.all([load(),sources().catch(()=>[])]);
+    const dynamic=visit===state.sequence?await makeTopics(posts,()=>visit===state.sequence):[];
     const notes=state.boot.notes;
     const {entries,preferences:prefs,space}=data;
     const hide = id=>prefs.hidden.includes(id);
@@ -109,61 +114,79 @@ export function createJourney({api,state,go,refreshBoot}) {
     }
     return {html:'<section class="zx-discover" aria-label="推荐话题"><div class="zx-chapters"></div><div class="zx-undo" aria-live="polite"></div><div class="zx-grid"></div></section>',bind(){
       const root=document.querySelector('.zx-discover'),grid=root.querySelector('.zx-grid'),top=root.querySelector('.zx-chapters');
-      const undo=root.querySelector('.zx-undo');
-      let lastHidden=null,dispose;
-      function draw(motion=false) {
-        const saved=prefs.sources.map(id=>notes.find(n=>n.id===id)).filter(Boolean).map(n=>sourceTopic(n,true)).filter(Boolean);
-        const dynamic=posts.map(item=>sourceTopic(item)).filter(Boolean);
-        const many=[...topics,...saved,...dynamic];
-        const categories=[...new Set(many.map(t=>t.topic))];
-        if(!categories.includes(category))category='';
-        const matches=t=>!hide(t.key)&&(!category||category===t.topic);
-        const stories=topics.filter(matches);
-        const add=[...saved.slice(0,1),...dynamic.slice(0,2),...saved.slice(1),...dynamic.slice(2)].filter(matches);
-        const group = mix(stories,add,offset);
-        const next=continuation(entries,prefs,category);
-        const before = new Map([...grid.children].map(el=>[el.dataset.id,el.getBoundingClientRect()]));
-        top.innerHTML=channel(false)+`<div class="zx-filters" aria-label="按兴趣筛选">${categories.map(c=>attr(e(c),'filter',`data-key="${e(c)}" aria-pressed="${c===category}"`)).join('')}</div>
-          ${storyStrip(next)}
-          ${attr(icon('swap')+'<span>换一批</span>','shuffle','aria-label="换一批话题"','zx-shuffle')}
-          <details class="zx-more"><summary aria-label="推荐设置" title="推荐设置">···</summary><div class="account-panel">
-            ${attr('从我的资料出题','select')}
-            ${prefs.hidden.length?attr('恢复略过的话题','reset'):''}
-            ${next&&!next.active?attr('不再置顶这个故事','dismiss'):''}
-          </div></details>`;
-        const filters=top.querySelector('.zx-filters');
-        filters.scrollLeft=scrollLeft;
-        filters.onscroll=()=>{scrollLeft=filters.scrollLeft;};
-        const active=filters.querySelector('[aria-pressed=true]');
-        if(active) filters.scrollLeft=Math.max(0,active.offsetLeft-(filters.clientWidth-active.offsetWidth)/2);
-        if(category)top.querySelector('[data-route=discover]').removeAttribute('aria-current');
-        undo.innerHTML=lastHidden?`已略过这条推荐 ${attr('撤销','undo')}`:'';
-        dispose?.();
-        grid.classList.remove('arranged');
-        grid.innerHTML=group.map(tile).join('');
+      const undo=root.querySelector('.zx-undo'), cards=createTopicGrid(grid,tile);
+      const groups=new Map();
+      let lastHidden=null, saved, categories, strip='', activeStrip;
+      top.innerHTML=channel(false)+`<div class="zx-filters" role="group" aria-label="按兴趣筛选"></div>
+        ${attr(icon('swap')+'<span>换一批</span>','shuffle','aria-label="换一批话题"','zx-shuffle')}
+        <details class="zx-more"><summary aria-label="推荐设置" title="推荐设置">···</summary><div class="account-panel">
+          ${attr('从我的资料出题','select')}
+          ${attr('恢复略过的话题','reset','hidden')}
+          ${attr('不再置顶这个故事','dismiss','hidden')}
+        </div></details>`;
+      const filters=top.querySelector('.zx-filters'), shuffle=top.querySelector('.zx-shuffle');
+      const reset=top.querySelector('[data-journey=reset]'), dismiss=top.querySelector('[data-journey=dismiss]');
+      const all=top.querySelector('[data-route=discover]');
+      const stopWatching=watchTabResize(filters);
+      filters.onscroll=()=>{scrollLeft=filters.scrollLeft;};
+      function updateTopics() {
+        const byId=prefs.sources.length ? new Map(notes.map(n=>[n.id,n])) : null;
+        saved=prefs.sources.map(id=>byId.get(id)).filter(Boolean).map(n=>sourceTopic(n,true)).filter(Boolean);
+        categories=[...new Set([...topics,...saved,...dynamic].map(t=>t.topic))];
+        if(!categories.includes(category)) category='';
+        groups.clear();
+        filters.innerHTML=categories.map(c=>attr(e(c),'filter',`data-key="${e(c)}" aria-pressed="false"`)).join('');
+      }
+      function draw(change) {
+        if(!groups.has(category)){
+          const matches=t=>!hide(t.key)&&(!category||category===t.topic);
+          const stories=topics.filter(matches);
+          const add=[...saved.slice(0,1),...dynamic.slice(0,2),...saved.slice(1),...dynamic.slice(2)].filter(matches);
+          groups.set(category,{stories,add,next:continuation(entries,prefs,category)});
+        }
+        const {stories,add,next}=groups.get(category);
+        const group=mix(stories,add,offset);
+        const active=[...filters.children].find(v=>v.dataset.key===category)||null;
+        const scroll=active && (filters.scrollWidth>filters.clientWidth || (next && (!activeStrip || activeStrip.hidden)));
+        selectTab(filters,active,'aria-pressed',Boolean(change));
+        const markup=storyStrip(next);
+        if(markup && markup!==strip){
+          activeStrip?.remove();
+          shuffle.insertAdjacentHTML('beforebegin',markup);
+          activeStrip=top.querySelector('.zx-continue');
+          strip=markup;
+        }
+        if(activeStrip)activeStrip.hidden=!next;
+        reset.hidden=!prefs.hidden.length;
+        dismiss.hidden=!next||next.active;
+        if(category)all.title='查看全部推荐';
+        else all.removeAttribute('title');
+        if(lastHidden||undo.firstChild)undo.innerHTML=lastHidden?`已略过这条推荐 ${attr('撤销','undo')}`:'';
         root.querySelector('.zx-none')?.remove();
         if(!group.length)grid.insertAdjacentHTML('afterend',`<div class="zx-none">${empty('这一组看完了','可以回到全部话题，也可以选一份自己的资料。',category?attr('看全部','all','','primary'):attr('恢复略过的话题','reset','','primary'))}</div>`);
-        dispose=masonry(grid);
-        if(motion)for(const el of grid.children){
-          const a=before.get(el.dataset.id), b=el.getBoundingClientRect();
-          if(a)runMotion(el,[{transform:`translate(${a.x-b.x}px,${a.y-b.y}px)`},{transform:'none'}],320);
-          else runMotion(el,[{opacity:.2,transform:'translateY(9px)'},{opacity:1,transform:'none'}]);
-        }
+        if(!change && scrollLeft)filters.scrollLeft=scrollLeft;
+        if(scroll)revealTab(filters,active,Boolean(change));
+        cards.render(group,change);
       }
+      updateTopics();
       draw();
-      function leave(){if(root.isConnected)return;dispose?.();dispose=null;window.removeEventListener('zhixu:web-page',leave);}
+      function leave(){if(root.isConnected)return;stopWatching();cards.close();window.removeEventListener('zhixu:web-page',leave);}
       window.addEventListener('zhixu:web-page',leave);
-      top.addEventListener('click',event=>{
-        const all=event.target.closest('button[data-route=discover]');
-        if(!all)return;
-        event.preventDefault();category='';lastHidden=null;scrollLeft=0;draw(true);
+      all.addEventListener('click',event=>{
+        if(root.closest('[data-navigating]'))return;
+        event.preventDefault();
+        top.querySelector('details').open=false;
+        filters.scrollLeft=0;scrollLeft=0;
+        if(category||lastHidden){category='';lastHidden=null;draw('all');}
       });
       on(root,async(role,el)=>{
         top.querySelector('details').open=false;
-        if(role==='select') return selector(prefs,notes,save,()=>{category=prefs.sources.length?'我的资料':'';offset=0;draw(true);});
+        if(role==='select') return selector(prefs,notes,save,()=>{
+          category=prefs.sources.length?'我的资料':'';offset=0;updateTopics();draw('select');
+        });
         if(role==='filter'){category=category===el.dataset.key?'':el.dataset.key;offset=0;}
         if(role==='all')category='';
-        if(role==='shuffle'){offset++;if(grid.children.length<2){category='';notify('换几个方向看看。');}}
+        if(role==='shuffle'){offset++;if(cards.count<2){category='';notify('换几个方向看看。');}}
         if(role==='dismiss')await save({dismissed:topics.find(t=>t.feature).feature.edition});
         if(role==='reset')await save({hidden:[]});
         if(role==='undo')await save({hidden:prefs.hidden.filter(id=>id!==lastHidden)});
@@ -173,15 +196,17 @@ export function createJourney({api,state,go,refreshBoot}) {
           await save({hidden:[...new Set([...prefs.hidden,id])]});lastHidden=id;
         }
         if(!root.isConnected)return;
-        draw(true);
-        (role==='filter' ? [...top.querySelectorAll('[data-key]')].find(v=>v.dataset.key===el.dataset.key) :
-            root.querySelector(`[data-journey="${role==='hide'?'undo':role}"]`))?.focus({preventScroll:true});
+        if(['hide','undo','dismiss','reset'].includes(role))groups.clear();
+        draw(role);
+        if(role==='hide')undo.querySelector('button')?.focus({preventScroll:true});
+        else if(!el.isConnected || el.hidden || role==='dismiss')all.focus({preventScroll:true});
       });
     }};
   }
 
+  let readingFeedPage;
   async function feed(){
-    const {readingFeedPage}=await import('./reading-feed.mjs');
+    readingFeedPage ??= (await import('./reading-feed.mjs')).readingFeedPage;
     return readingFeedPage(api,refreshBoot,()=>state.boot);
   }
 
