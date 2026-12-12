@@ -123,6 +123,21 @@ export function mountQuickChat(options) {
     if (role === 'user') node.textContent = text;
     else node.innerHTML = markdown(text, { prefix:'quick-response-' + (++count) }).html;
     log.append(node);
+    // Animate only this delivery. Reopening the drawer keeps earlier turns still.
+    if (panel.open && node.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const outgoing = role === 'user';
+      if (outgoing) send.querySelector('svg')?.animate([
+        { transform:'none', opacity:1 },
+        { transform:'translate(-2px, 1px) rotate(-12deg)', opacity:1, offset:.2 },
+        { transform:'translate(8px, -5px) rotate(-24deg)', opacity:0, offset:.53 },
+        { transform:'translate(-4px, 2px)', opacity:0, offset:.54 },
+        { transform:'none', opacity:1 },
+      ], { duration:340, easing:'ease-in-out' });
+      node.animate([
+        { opacity:0, transform:outgoing ? 'translate(2px, 7px)' : 'translateY(4px)' },
+        { opacity:1, transform:'none' },
+      ], { duration:outgoing ? 210 : 250, easing:'cubic-bezier(.16,1,.3,1)' });
+    }
     return node;
   }
   form.onsubmit = async event => {

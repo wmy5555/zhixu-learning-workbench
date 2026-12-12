@@ -171,6 +171,13 @@ body:not(.onboard-active):has(> #quick-chat-open:not([hidden])) .workspace > mai
   #quick-chat-send svg { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #quick-chat[open] { animation: quick-chat-enter .22s var(--easing); }
-  @keyframes quick-chat-enter { from { opacity:0; transform:translateX(15px); } }
+  #quick-chat[open] { animation: quick-chat-enter .25s var(--easing); }
+  #quick-chat[open]::backdrop { animation: quick-chat-veil .18s ease-out; }
+  #quick-chat-send { transition: opacity .16s ease-out, background-color .18s var(--easing), transform .16s var(--easing); }
+  #quick-chat-open svg { transition: transform .18s var(--easing); }
+  @media (hover:hover) {
+    #quick-chat-open:hover svg { transform: translateY(-1px) rotate(-4deg); }
+  }
+  @keyframes quick-chat-enter { from { opacity:.15; transform:translateX(18px); } }
+  @keyframes quick-chat-veil { from { opacity:0; } }
 }

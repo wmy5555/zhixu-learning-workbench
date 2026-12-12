@@ -212,3 +212,13 @@
 .feed-assets .feed-asset-unavailable > :first-child { display:none; }
 .feed-asset-unavailable .feed-asset-fallback { display:block; padding:14px; font-size:14px; color:var(--feed-post); }
 .feed-asset :is(a,video):focus-visible { outline-offset:-4px; }
+
+@media (prefers-reduced-motion:no-preference) {
+  .feed-toolbar .segmented button { transition:background-color .18s ease-out,box-shadow .2s var(--easing),color .18s ease-out; }
+  .feed-save svg, .feed-poster span { transition:transform .18s var(--easing); }
+  .feed-item[aria-busy="true"] .feed-save svg { transform:rotate(45deg); }
+  @media (hover:hover) {
+    .feed-save:not(:disabled):hover svg { transform:scale(1.18); }
+    .feed-poster:hover span { transform:translateY(-2px); }
+  }
+}

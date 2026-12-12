@@ -213,6 +213,11 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
     append(focused && origin === host && filter === scope && document.activeElement === document.body);
   }
 
+  function feedback(node, frames, duration = 200) {
+    if (!node?.animate || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    node.animate(frames,{duration,easing:'cubic-bezier(.2,.8,.2,1)'});
+  }
+
   function redrawItem(id, restore) {
     if (!mounted()) return;
     const node = [...host.querySelectorAll('article[data-id]')].find(el => el.dataset.id === id);
@@ -224,11 +229,15 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
     } else {
       if (node.previousElementSibling?.matches('.feed-day') && !next?.matches('article')) node.previousElementSibling.remove();
       node.remove();
+      if (restore === 'hide') feedback(next,[{opacity:.55,transform:'translateY(12px)'},{opacity:1,transform:'none'}]);
       controls();
       observe();
     }
-    if (!restore || document.activeElement && document.activeElement !== document.body) return;
+    if (!restore) return;
     const replacement = item ? [...host.querySelectorAll('article[data-id]')].find(el => el.dataset.id === id) : next;
+    if (restore === 'save' && item?.savedId) feedback(replacement?.querySelector('.feed-saved'),
+      [{opacity:.3,transform:'translateY(3px) scale(.95)'},{opacity:1,transform:'none'}],240);
+    if (document.activeElement && document.activeElement !== document.body) return;
     (replacement?.querySelector(`[data-feed="${restore}"]:not(:disabled)`) ||
       replacement?.querySelector('a,button:not(:disabled)') || host.querySelector('[aria-pressed="true"]'))?.focus({preventScroll:true});
   }
@@ -273,6 +282,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
       for (const tab of host.querySelectorAll('.segmented button')) tab.setAttribute('aria-pressed', String(filter === tab.dataset.feed));
       host.querySelector('.feed-note').hidden = filter === 'aihot';
       reset();
+      feedback(host.querySelector('.feed-list'),[{opacity:.55,transform:'translateY(5px)'},{opacity:1,transform:'none'}]);
       globalThis.scrollTo?.({ top: scrolls.get(filter) || 0, behavior: 'instant' });
     } else if (action === 'refresh' || action === 'retry') {
       const keys = included().filter(key => action === 'refresh' || data.sources[key].error);
