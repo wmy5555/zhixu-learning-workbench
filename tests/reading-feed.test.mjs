@@ -37,6 +37,7 @@ test('关注动态只允许正式会话按指定来源主动刷新，练习库�
   const route = 'reading-feed/refresh';
   await call('reading-feed', undefined, 401, {});
   assert.equal((await call('reading-feed/media/x-12/0/image', undefined, 401, {})).code, 'SESSION_REQUIRED');
+  assert.equal((await call('reading-feed/media/x-12/0/avatar', undefined, 401, {})).code, 'SESSION_REQUIRED');
   await call(route, { source: 'x' }, 401, {});
   await call(route, { source: 'aihot' }, 403, { cookie });
   for (const source of [undefined, 'constructor', ['x'], 'https://example.org/']) await call(route, { source }, 400);
@@ -44,6 +45,8 @@ test('关注动态只允许正式会话按指定来源主动刷新，练习库�
   assert.equal(read.mock.callCount(), 0);
 
   await call(route, { source: 'x' });
+  assert.equal((await call('reading-feed/media/x-12/0/avatar?url=https://example.org/avatar', undefined, 404)).code, 'MEDIA_UNAVAILABLE');
+  assert.equal((await call('reading-feed/media/x-12/1/avatar', undefined, 404)).code, 'NOT_FOUND');
   app.service.updateSettings({ ai: { enabled: true } });
   app.onboarding.tested('model'); // Synthetic readiness so practice writes reach route selection.
   const { practiceId } = await call('onboarding/start', {});

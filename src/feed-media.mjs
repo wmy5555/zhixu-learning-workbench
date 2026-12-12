@@ -1,6 +1,6 @@
 import { resolvePublicTarget } from './ai.mjs';
 import { pinnedRequest } from './pinned-request.mjs';
-import { mediaUrl } from './x-recommendations.mjs';
+import { mediaUrl, profileImageUrl } from './x-recommendations.mjs';
 import { fail } from './core.mjs';
 
 const imageTypes = new Set(['image/jpeg','image/png','image/gif','image/webp']);
@@ -16,10 +16,10 @@ function rangeHeader(range) {
 // Only fixed CDN paths found in the cached post are valid. No arbitrary URL,
 // browser headers, credentials or redirects are accepted by this endpoint.
 export async function getFeedMedia(media, kind, range, { resolve = resolvePublicTarget, request = pinnedRequest } = {}) {
-  const video = kind === 'video';
+  const video = kind === 'video', avatar = kind === 'avatar';
   const source = kind === 'poster' && media?.type === 'video' ? media.poster :
-    kind === media?.type && (kind === 'image' || video) ? media.url : '';
-  const url = mediaUrl(source,video);
+    kind === media?.type && (kind === 'image' || video || avatar) ? media.url : '';
+  const url = avatar ? profileImageUrl(source) : mediaUrl(source,video);
   if (!url) fail('这条媒体请在 X 原帖查看。', 'MEDIA_UNAVAILABLE',404);
   const partial = video && range ? rangeHeader(range) : null;
   const signal = AbortSignal.timeout(12_000);
@@ -28,7 +28,8 @@ export async function getFeedMedia(media, kind, range, { resolve = resolvePublic
   let result;
   try {
     const endpoint = await resolve(url,signal);
-    result = await request(endpoint, { method:'GET', headers, signal }, partial ? chunk : 12 * 1024 * 1024);
+    const maxBytes = avatar ? 512 * 1024 : partial ? chunk : 12 * 1024 * 1024;
+    result = await request(endpoint, { method:'GET', headers, signal }, maxBytes);
   } catch {
     fail('未能加载这条媒体，请在 X 查看。','MEDIA_NETWORK',502);
   }

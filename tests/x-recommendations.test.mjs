@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createRecommendationsReader, parseRecommendations } from '../src/x-recommendations.mjs';
+import { getFeedMedia } from '../src/feed-media.mjs';
 
 const origin = 'https://x.com/home';
 const row = { url:'https://x.com/Example/status/123', publishedAt:'2026-01-01T02:00:00.000Z', body:'一条合成内容' };
+const avatarUrl = 'https://pbs.twimg.com/profile_images/123/avatar_normal.jpg';
 test('仅接受为你推荐、带有可信永久链接和时间的帖子，按帖子去重，保留媒体帖原文入口', () => {
   assert.throws(() => parseRecommendations({ tab:'Following', rows:[row] }), { code:'X_TAB' });
   const items = parseRecommendations({ tab:'为你推荐', rows:[
@@ -15,6 +17,9 @@ test('仅接受为你推荐、带有可信永久链接和时间的帖子，按�
   ] });
   assert.deepEqual(items.map(i => i.id), ['123','456','789']);
   assert.equal(items[0].author, '@Example');
+  assert.equal(items[0].avatarUrl, '');
+  assert.equal(items[0].verified, false);
+  assert.equal(items[0].viewCount, '');
   assert.equal(items[1].title, '媒体帖');
   assert.equal(items[1].mediaKind, 'quote');
   assert.equal(items[1].displayName, '示例');
@@ -25,8 +30,9 @@ test('仅接受为你推荐、带有可信永久链接和时间的帖子，按�
 
 const posts = (start, count) => Array.from({ length: count }, (_, i) => ({ ...row, url: 'https://x.com/Example/status/' + (start + i) }));
 
-test('推荐页读取可见转帖、链接里的图片和视频海报，不读取隐藏媒体或 blob 数据', async () => {
-  const name = { querySelector: () => ({ innerText: '测试用户' }) };
+test('推荐页只读主作者头像、认证和浏览量，保留转帖、图片与视频海报，排除隐藏媒体和 blob', async () => {
+  const visible = { getClientRects: () => [{}] };
+  const name = { querySelector: selector => selector.includes('icon-verified') ? visible : { innerText: '测试用户' } };
   const link = { href: row.url };
   const stamp = {
     dateTime: row.publishedAt,
@@ -36,10 +42,19 @@ test('推荐页读取可见转帖、链接里的图片和视频海报，不读�
     closest: () => null, getClientRects: () => [{}] };
   const video = { ...photo, tagName: 'VIDEO', alt: '示例视频', currentSrc: 'blob:https://x.com/test', poster: 'https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg' };
   const hidden = { ...photo, currentSrc: 'https://pbs.twimg.com/media/other.jpg', getClientRects: () => [] };
+  const avatars = ['Quoted', 'Example'].map(handle => ({
+    ...visible, closest: selector => selector === 'a' ? { href: 'https://x.com/' + handle } : null,
+    currentSrc: handle === 'Quoted' ? avatarUrl.replace('123','456') : avatarUrl,
+  }));
+  const analytics = [
+    { ...visible, href: 'https://x.com/Quoted/status/456/analytics', innerText: '2M' },
+    { ...visible, href: row.url + '/analytics', innerText: '8.2万' },
+  ];
   const article = {
     getClientRects: () => [{}], closest: () => null,
     querySelector: selector => selector.includes('socialContext') ? { innerText: '某位用户 已转帖' } : null,
-    querySelectorAll: selector => selector === 'time' ? [stamp] : selector.includes('tweetPhoto') ? [photo, hidden, video] : [],
+    querySelectorAll: selector => selector === 'time' ? [stamp] : selector.includes('tweetPhoto') ? [photo, hidden, video] :
+      selector.includes('UserAvatar-Container') ? avatars : selector.includes('analytics') ? analytics : [],
   };
   const context = {
     URL, location: { href: origin },
@@ -56,12 +71,50 @@ test('推荐页读取可见转帖、链接里的图片和视频海报，不读�
   const result = await read();
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].displayName, '测试用户');
+  assert.equal(result.items[0].verified, true);
+  assert.equal(result.items[0].avatarUrl, avatarUrl);
+  assert.equal(result.items[0].viewCount, '8.2万');
   assert.equal(result.items[0].mediaKind, 'video');
   assert.equal(result.items[0].repostedBy, '某位用户 已转帖');
   assert.deepEqual(result.items[0].media, [
     { type: 'image', url: photo.currentSrc, poster: '', alt: '示例图片' },
     { type: 'video', url: '', poster: video.poster, alt: '示例视频' },
   ]);
+  const quotedName = {
+    querySelector: () => ({ innerText: '被引用者' }),
+    querySelectorAll: () => [{ ...visible, innerText: '@Quoted' }],
+  };
+  const quote = { querySelector: sel => sel.includes('User-Name') ? quotedName : { innerText: '引用正文' } };
+  article.querySelector = sel => sel.includes('nestedQuotePreview') ? quote : null;
+  avatars.pop();
+  const [quoted] = (await read()).items;
+  assert.deepEqual([quoted.avatarUrl, quoted.quoteAuthor, quoted.quoteDisplayName, quoted.quoteText], ['', '@Quoted', '被引用者', '引用正文']);
+});
+
+test('X 头像仅取已验证的公开头像，不能借该入口获取正文图片或签名地址', async () => {
+  const targets = [];
+  const deps = {
+    resolve: async url => { targets.push(url); return url; },
+    request: async (url, { headers }, max) => {
+      assert.deepEqual(Object.keys(headers), ['accept']);
+      assert.equal(max, 512 * 1024);
+      return { status: 200, headers: new Headers({ 'content-type': 'image/jpeg' }), body: Buffer.from('demo') };
+    },
+  };
+  const wrong = ['https://pbs.twimg.com/media/item.jpg', 'https://pbs.twimg.com.evil.test/profile_images/123/a.jpg',
+    avatarUrl + '?token=private', avatarUrl.replace('123/', '123/../'), avatarUrl.replace('.jpg','.svg'), 'http://127.0.0.1'];
+  for (const url of wrong) {
+    await assert.rejects(getFeedMedia({ type:'avatar', url }, 'avatar', null, deps), { code:'MEDIA_UNAVAILABLE' });
+  }
+  await assert.rejects(getFeedMedia({ type:'image', url:avatarUrl }, 'image', null, deps), { code:'MEDIA_UNAVAILABLE' });
+  assert.deepEqual(targets, []);
+  const result = await getFeedMedia({ type:'avatar', url:avatarUrl }, 'avatar', null, deps);
+  assert.deepEqual(targets, [avatarUrl]);
+  assert.equal(result.headers['Content-Type'], 'image/jpeg');
+  const [post] = parseRecommendations({ tab:'For you', rows:[
+    { ...row, avatarUrl:wrong[0], verified:'false', viewCount:'最近查看', quoteAuthor:'@random', quoteDisplayName:'其他人' },
+  ] });
+  assert.deepEqual([post.avatarUrl,post.verified,post.viewCount,post.quoteAuthor,post.quoteDisplayName], ['',false,'','','']);
 });
 
 test('推荐媒体只接受限定公开图片和 MP4 直链，每条最多四份，拒绝签名、凭据和跨域地址', () => {
@@ -110,8 +163,11 @@ function fixture(pages, tab = 'Following') {
 }
 
 test('X 翻页复用同一后台标签，保留未展示项，过滤相邻屏重复，到尾恢复关注选项', async () => {
-  const { read, calls } = fixture([posts(1, 7), posts(6, 8), posts(12, 10), posts(20, 5)]);
+  const overlap = posts(6, 8);
+  overlap[0].avatarUrl = avatarUrl;
+  const { read, calls } = fixture([posts(1, 7), overlap, posts(12, 10), posts(20, 5)]);
   const first = await read();
+  assert.equal(first.items[5].avatarUrl, avatarUrl);
   const second = await read(first.nextCursor);
   assert.equal(first.items.length, 10);
   assert.equal(second.items.length, 10);

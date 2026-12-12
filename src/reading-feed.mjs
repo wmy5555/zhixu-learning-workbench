@@ -181,10 +181,11 @@ export function createReadingFeed({ dataDir, service, providers = { aihot:fetchA
     return { items, sources: { [source]:view(source, file, current) } };
   }
   route.media = async (id, slot, kind, range) => {
-    if (!/^x-\d{1,22}$/.test(id) || !/^[0-3]$/.test(slot)) fail('媒体不存在。','NOT_FOUND',404);
+    if (!/^x-\d{1,22}$/.test(id) || !/^[0-3]$/.test(slot) || (kind === 'avatar' && slot !== '0')) fail('媒体不存在。','NOT_FOUND',404);
     const state = readChannel(path.join(directory(), filename('x')));
     const post = state.items.find(item => item.id === id);
-    return getFeedMedia(post?.media?.[Number(slot)], kind, range);
+    const media = kind === 'avatar' ? { type:'avatar', url:post?.avatarUrl } : post?.media?.[Number(slot)];
+    return getFeedMedia(media, kind, range);
   };
   route.close = async () => {
     await Promise.allSettled([...pending.values()].map(req => req.result));

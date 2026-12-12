@@ -73,7 +73,14 @@ export function mediaUrl(value, video = false) {
   return url.href;
 }
 
-function visiblePosts(mediaUrl) {
+// Profile images never share the post-media URL namespace. Only the exact
+// public, unsigned avatar URL shown in the author's profile link is accepted.
+export function profileImageUrl(value) {
+  return typeof value === 'string' && /^https:\/\/pbs\.twimg\.com\/profile_images\/\d{1,22}\/[\w-]{1,128}\.(?:jpe?g|png|webp|gif)$/i.test(value)
+    ? value : '';
+}
+
+function visiblePosts(mediaUrl, profileImageUrl) {
   const rows = [];
   for (const post of document.querySelectorAll('main article[data-testid="tweet"]')) {
     if (!post.getClientRects().length || post.closest('[data-testid="placementTracking"]')) continue;
@@ -85,8 +92,20 @@ function visiblePosts(mediaUrl) {
     const name = stamp?.closest('[data-testid="User-Name"]');
     const link = stamp?.closest('a');
     if (!link || !name) continue;
+    const authorUrl = link.href.split('/status/')[0].toLowerCase();
+    const avatar = [...post.querySelectorAll('[data-testid="Tweet-User-Avatar"] img,[data-testid^="UserAvatar-Container-"] img')]
+      .find(img => img.getClientRects().length && !img.closest('[data-testid="nestedQuotePreview"],div[role="link"]') &&
+        img.closest('a')?.href?.toLowerCase() === authorUrl);
+    const verified = !!name.querySelector('svg[data-testid="icon-verified"]')?.getClientRects().length;
+    const views = [...post.querySelectorAll('a[href$="/analytics"]')]
+      .find(el => el.getClientRects().length && el.href === link.href + '/analytics');
     const body = own('[data-testid="tweetText"]');
-    const quote = post.querySelector('[data-testid="nestedQuotePreview"],[role="link"] [data-testid="tweetText"]');
+    const quote = post.querySelector('[data-testid="nestedQuotePreview"]') ||
+      post.querySelector('div[role="link"] [data-testid="tweetText"]')?.closest('div[role="link"]');
+    const quoteName = quote?.querySelector('[data-testid="User-Name"]');
+    const quoteAuthor = [...(quoteName?.querySelectorAll('[dir="ltr"]') || [])]
+      .find(el => el.getClientRects().length && /^@[\w]{1,15}$/.test(el.innerText?.trim()))?.innerText.trim();
+    const displayName = el => el?.querySelector('[dir="ltr"],[dir="auto"]')?.innerText?.trim().slice(0, 100);
     const media = [];
     for (const el of post.querySelectorAll('video, [data-testid="tweetPhoto"] img, [data-testid="videoPlayer"] img, [data-testid="videoComponent"] img')) {
       if (!el.getClientRects().length || el.closest('[aria-hidden="true"]')) continue;
@@ -112,9 +131,11 @@ function visiblePosts(mediaUrl) {
     const count = selector => own(selector)?.innerText?.trim().slice(0, 20) || '';
     rows.push({
       url: link.href, publishedAt: stamp.dateTime,
-      displayName: name.querySelector('[dir="ltr"],[dir="auto"]')?.innerText?.trim().slice(0, 100),
+      displayName: displayName(name), verified, viewCount: views?.innerText?.trim().slice(0, 20),
+      avatarUrl: profileImageUrl(avatar?.currentSrc) || profileImageUrl(avatar?.src),
       body: body?.innerText?.trim().slice(0, 6000) || '', mediaKind,
-      quoteText: quote?.innerText?.trim().slice(0, 1500) || '', media, repostedBy: social.slice(0, 160),
+      quoteText: quote?.querySelector('[data-testid="tweetText"]')?.innerText?.trim().slice(0, 1500) || '',
+      quoteAuthor, quoteDisplayName: quoteAuthor ? displayName(quoteName) : '', media, repostedBy: social.slice(0, 160),
       replyCount: count('[data-testid="reply"]'), repostCount: count('[data-testid="retweet"],[data-testid="unretweet"]'),
       likeCount: count('[data-testid="like"],[data-testid="unlike"]'),
     });
@@ -143,10 +164,15 @@ export function parseRecommendations(view) {
       media.push({ type, url, poster, alt: shortText(entry.alt, 500) });
     }
     const mediaKind = ['image', 'video', 'quote'].includes(row.mediaKind) ? row.mediaKind : media[0]?.type || '';
+    const quoteAuthor = mediaKind === 'quote' && typeof row.quoteAuthor === 'string' && /^@\w{1,15}$/.test(row.quoteAuthor) ? row.quoteAuthor : '';
+    const views = shortText(row.viewCount, 20);
     items.set(id, {
       id, url: row.url, author: '@' + name, publishedAt: new Date(row.publishedAt).toISOString(),
       title: chars.length ? chars.slice(0, 66).join('') + (chars.length > 66 ? '…' : '') : '媒体帖',
       body, displayName: shortText(row.displayName, 100), mediaKind, media, repostedBy: shortText(row.repostedBy, 160),
+      avatarUrl: profileImageUrl(row.avatarUrl), verified: row.verified === true,
+      viewCount: /^\d[\d.,\s]*[kmb万萬亿億]?$/i.test(views) ? views : '',
+      quoteAuthor, quoteDisplayName: quoteAuthor ? shortText(row.quoteDisplayName, 100) : '',
       quoteText: mediaKind === 'quote' ? shortText(row.quoteText, 1500) : '',
       replyCount: shortText(row.replyCount, 20), repostCount: shortText(row.repostCount, 20), likeCount: shortText(row.likeCount, 20),
     });
@@ -187,7 +213,7 @@ const screen = advance => '(async () => {' +
   'const before = ' + selection + '; if (!' + recommended + '.test(before?.tab)) return before;' +
   'const moved = ' + (advance ? 'await (' + morePosts + ')()' : 'true') + ';' +
   'const after = ' + selection + '; if (!' + recommended + '.test(after?.tab)) return after;' +
-  'return {...after, moved, rows: (' + visiblePosts + ')(' + mediaUrl + ')}; })()';
+  'return {...after, moved, rows: (' + visiblePosts + ')(' + mediaUrl + ',' + profileImageUrl + ')}; })()';
 
 function invalidCursor() {
   fail('X 推荐内容已经变化，请刷新后重试。', 'X_CURSOR', 409);
@@ -246,7 +272,13 @@ async function nextPage(session) {
     if (!recommended.test(view.tab)) fail(unavailable, 'X_TAB');
     checkAccount(view, session.owner);
     for (const item of parseRecommendations(view)) {
-      if (seen.has(item.id)) continue;
+      // X can mount a row before its avatar. Reuse the rendered image if
+      // that same pending post is still visible on the next scroll.
+      if (seen.has(item.id)) {
+        const queued = buffer.find(entry => entry.id === item.id);
+        if (queued && !queued.avatarUrl) queued.avatarUrl = item.avatarUrl;
+        continue;
+      }
       seen.add(item.id);
       buffer.push(item);
     }

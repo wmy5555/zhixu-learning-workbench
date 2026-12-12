@@ -317,7 +317,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
           ${Object.entries(labels).map(([key,label]) => `<button type="button" data-feed="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}
         </div></div>
         <div class="feed-status" role="status">${status()}</div>
-        <p class="feed-note" ${filter === 'aihot' ? 'hidden' : ''}>X 来自「为你推荐」。标记不感兴趣只在知序内隐藏该条。</p>
+        <p class="feed-note" ${filter === 'aihot' ? 'hidden' : ''}>「不感兴趣」只在知序内隐藏该条。</p>
         <div class="feed-list">${renderRows(0, shown)}</div>
         <div class="feed-tail" role="status">${tail()}</div>
       </section>`,
@@ -325,6 +325,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
         host = document.querySelector('#main .reading-feed');
         host.onclick = click;
         host.addEventListener?.('error', event => {
+          if (event.target.matches?.('.feed-avatar img')) event.target.remove();
           const slot = event.target.closest?.('.feed-asset');
           if (slot) slot.classList.add('feed-asset-unavailable');
         }, true);

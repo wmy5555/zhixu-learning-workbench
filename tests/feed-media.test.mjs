@@ -51,3 +51,21 @@ test('卡片懒加载、原帖播放和站内播放互相区分，页面不直�
   assert.match(clip,/<video controls playsinline preload="none"/);
   assert.doesNotMatch(clip,/autoplay|twimg\.com/);
 });
+
+test('推荐帖使用本机头像，认证、引用与互动只取原帖可见内容，知序操作独立', () => {
+  const post = {id:'x-52',source:'x',author:'@demo',url:'https://x.com/demo/status/52',body:'正文'};
+  const simple = article(post);
+  assert.doesNotMatch(simple,/feed-clock|feed-verified|feed-metrics|\/avatar/);
+  assert.match(simple,/feed-avatar[^>]*>D</);
+  const rich = article({...post, verified:true, avatarUrl:'https://pbs.twimg.com/profile_images/13/face.jpg',
+    displayName:'<test>',viewCount:'1.8万',replyCount:'0',quoteText:'引用<em>',quoteDisplayName:'另一个人',quoteAuthor:'@writer'});
+  assert.doesNotMatch(rich,/twimg\.com|<test>|<em>/);
+  assert.match(rich,/src="\/api\/reading-feed\/media\/x-52\/0\/avatar"/);
+  assert.match(rich,/feed-verified/);
+  assert.match(rich,/href="https:\/\/x\.com\/demo"/);
+  assert.match(rich,/href="https:\/\/x\.com\/demo\/status\/52"/);
+  assert.match(rich,/<blockquote>.*另一个人.*@writer.*引用&lt;em&gt;/);
+  assert.match(rich,/aria-label="0 回复"/);
+  assert.match(rich,/aria-label="1.8万 浏览"/);
+  assert.deepEqual([...rich.matchAll(/data-feed="(.*?)"/g)].map(m=>m[1]),['save','hide']);
+});
