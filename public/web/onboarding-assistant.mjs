@@ -30,7 +30,7 @@ export function bindGuideAssistant({ dialog, api, practiceId, propose }) {
     } catch (error) {
       if (!dismissed) {
         status.textContent = '这次 AI 回答未完成';
-        const reason = error.code === 'CALL_RECOVERY_REQUIRED' ? '之前有一次 AI 请求没有收到完整回复，暂时无法确认费用。新的 AI 请求已暂停，可到“系统 → 用量与费用”查看。' : error.message || '暂时无法生成回答。';
+        const reason = error.code === 'CALL_RECOVERY_REQUIRED' ? '之前有一次 AI 请求没有收到完整回复，暂时无法确认费用。新的 AI 请求已暂停，可到“系统设置 → 更多设置与管理 → 用量与费用”查看。' : error.message || '暂时无法生成回答。';
         reply.textContent = `${reason}\n问题已保留；不会自动重试。也可以选择下方的本地路线。`;
       }
     } finally { pending = false; if (!dismissed) update(); }

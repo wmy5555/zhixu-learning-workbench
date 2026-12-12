@@ -8,7 +8,7 @@
 
 ## 权限与连接
 
-两个设置默认都是 `false`。关闭接入会由服务端清除读取许可，旧配置中的失效勾选也不会在重新开启接入时恢复：
+网页入口为「头像 → 系统设置 → 更多设置与管理 → 连接与偏好 → MCP 与 ChatGPT 接入」。两个设置默认都是 `false`。关闭接入会由服务端清除读取许可，旧配置中的失效勾选也不会在重新开启接入时恢复：
 
 - `mcp.chatgptEnabled`：接入总开关，允许检查状态、第一层会话保存及显式增量/结构化导入。关闭后所有 ChatGPT 工具立即拒绝调用。
 - `mcp.chatgptAllowRead`：独立授予 ChatGPT 检索、读取原文与相关资料的权限。用户已明确要求增加此能力；实际使用仍需在设置中开启。**读取内容进入 ChatGPT 上下文，此项仍需独立开启**，界面同时展示独立授权提示。它不会自动运行资料拆解、搜索、向量索引或其他 AI 任务。单独关闭读取不影响收集。
@@ -39,7 +39,7 @@ tunnel-client run --profile zhixu-chatgpt
 | `save_chatgpt_conversation` | 只在用户要求时保存第一层原文；显式 sync 更新同分支资料，结构化项保存未核验候选，返回版本与导入回执 |
 | `import_chatgpt_history_snapshot` | 用户要求保存已读完的历史聊天时，接收历史插件的短时本机引用；服务端直接取得并核对原文，模型只传摘要和可选未核验候选 |
 | `import_chatgpt_history_batch` | 将已认证快照独立分片保存；实际读回全部分片与候选后才报告完整，仍受 2 MiB 传输上限限制 |
-| `preview_chatgpt_capture_undo` / `preview_chatgpt_capture_restore` | 仅预览指定保存回执的撤销或恢复；执行须用户在本机「系统 → 写入提案」确认 |
+| `preview_chatgpt_capture_undo` / `preview_chatgpt_capture_restore` | 仅预览指定保存回执的撤销或恢复。执行须在本机有此功能的界面确认，详见[同步边界](CHATGPT_SYNC.md) |
 | `search_knowledge` | 本地关键词搜索，最多十条标题/短摘录；不调用模型或向量服务 |
 | `read_note` / `read_source` | 按稳定 ID 分页读取正文，默认 12000、最多 20000 字符，返回 `nextOffset` |
 | `related_knowledge` | 返回最多二十条相关资料 ID 与标题，不把关系候选当成已确认知识 |
@@ -60,7 +60,7 @@ HTTP 入口是 `/api/chatgpt/*`，仅供 stdio 桥接使用；不是 Streamable 
 
 审计仅记录客户端、操作、时间、条数与保存状态，不记录查询文字、会话正文、摘要、路径或令牌。读取结果不包含任意内部元数据/文件路径。工具注明读取与写入属性，写入使用 `readOnlyHint:false`；ChatGPT 的确认界面由宿主控制，服务端不把模型传入的“用户已确认”布尔值当作额外授权。
 
-摘要、补充限制与每条原文独立使用文本代码块保存，分隔符不会被原文中的代码围栏关闭；Markdown 内的标题、HTML 等保留为文本，不会冒充外层角色标题。能力设置中有前置条件的 MCP 选项会禁用并清除，重新开启父项不自动恢复从属授权；保存后生效。
+摘要、补充限制与每条原文独立使用文本代码块保存，分隔符不会被原文中的代码围栏关闭；Markdown 内的标题、HTML 等保留为文本，不会冒充外层角色标题。「连接与偏好」中有前置条件的 MCP 选项会禁用并清除，重新开启父项不自动恢复从属授权；保存后生效。
 
 ## 验证与未完成部分
 
@@ -68,4 +68,4 @@ HTTP 入口是 `/api/chatgpt/*`，仅供 stdio 桥接使用；不是 Streamable 
 
 本机自动测试通过不代表用户账户已建立隧道或 ChatGPT 网页端实际调用成功。真实验收需：网页对话发出指令 → 工具返回 `saved/already_saved` → 在知序打开对应第一层记录核对摘要、角色原文和覆盖范围 → 关闭读取验证拒绝 → 关闭接入验证收集拒绝。不要使用正式敏感资料做首次连通测试。
 
-本功能的具体审阅意见、处理依据与主分支整合记录见 [ChatGPT MCP 审阅记录](CHATGPT_MCP_REVIEW.md)。
+本功能的具体审阅意见、处理依据与主分支整合记录见 [ChatGPT MCP 审阅记录](https://github.com/wmy5555/zhixu-learning-workbench/blob/7d3e60d81dbc2b93a0b52bf5aa230d58c24de4dc/docs/CHATGPT_MCP_REVIEW.md)。

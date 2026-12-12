@@ -169,13 +169,12 @@ Acorn 8.19.0 用于开发期解析浏览器模块语法，由锁文件固定。�
 
 未合并的 Zod 4.6.5 更新：npm 声明 MIT，已下载其官方 tarball、核验 SHA-512 和随包 LICENSE。它未进入当前运行依赖，未在本次审计中升级或合并。其他尚未合并的 Actions 更新也列入上述工具清单。
 
-## 非软件资产
+## 界面、图像与其他资产
 
-- 仓库未包含图片、SVG 文件、字体文件、音视频、PDF、训练模型或外部数据集。界面标记使用文字/Unicode 和 CSS。
-- CSS 中 Inter、PingFang SC、Microsoft YaHei、Georgia、Songti SC、Consolas 等只是本机字体名称回退；没有 @font-face、外链字体下载或字体二进制再分发。
-- README 的 GitHub CI 状态图片是远程生成的仓库状态，不是随包图片资源。
-- 设计与接口文档包含 MDN、Obsidian、PubMed、Microsoft、MCP、OWASP、OpenAI 和 Tavily 的来源链接；未打包其网页、课程、论文或书籍全文。供应商接口兼容不等于获得商标背书或外部服务使用权。
-- 所有者已确认源码、界面、默认提示词和文档由本项目编写或 AI 辅助生成，没有另行复制的受限内容；这项是来源声明，不是代码相似度或法律鉴定。
+- 发现页随附八张 WebP 话题封面，由 ChatGPT 按各自的通用情景生成，保留不同长宽比。图片位于 `public/web/covers/`，无外站帖文、作者头像或视频文件。外部动态沿用原帖媒体，未取得相应再分发许可前不将其打入发行包。
+- 网页交互参考 [UI Moments](https://github.com/guanmo-ai/ui-moments/tree/a82d4693aa965034e676f0abf3bd4fcbdac8243c/gallery/originals) 与 [open-claude-ui](https://github.com/Caho1/open-claude-ui/tree/4045ce76afdcb7dccef1b7e6417b04c4c6046e9c)。分别保留 [UI Moments MIT 声明](../public/web/UI-MOMENTS-LICENSE.txt)及 [CDS MIT 声明](../public/web/cds/LICENSE.txt)，实现适用范围见 [UI 指南](UI-DESIGN.md)。
+- CSS 仅按系统字体名称回退，不下载或分发专有字体。文字、内联 SVG 图标和 CSS 样式不改变各第三方组件的原许可。教程材料见[随附来源及许可](../public/tutorial-examples/SOURCE-LICENSES.txt)。
+- 项目代码、提示词和文档含项目编写与 AI 辅助生成的内容。参考与外部服务名称不代表商标授权或服务背书。项目可见性、历史审计和授权缺口见[公开审计](PUBLIC_RELEASE_AUDIT.md)。
 
 ## Android / Capacitor 增量记录（2026-10-07，历史）
 

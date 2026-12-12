@@ -20,13 +20,13 @@ export const readingExample = {
 
 export const chapters = [
   { id: 'setup', title: '1. 配好 AI 和学习环境', steps: [
-    step('setup-welcome', '认识首页', '这里是“今日”首页，集中查看学习安排和处理进度。左上角菜单可以打开导航，前往收集、知识库、学习和输出等页面。先按下面的介绍看看首页各块内容。', '日常使用时，可以先收集一份资料，再生成今日清单，或继续已安排的学习。', '你能找到收集入口，读懂内容统计，并知道去哪里开始学习或查看任务。', 'today', 'nav-today', { overview: [
+    step('setup-welcome', '认识首页', '这里是练习库的今日安排。看看今天可以学什么，再找到收集资料和查看处理进度的入口。', '日常使用时，可以先收集一份资料，再生成今日清单，或继续已安排的学习。', '你能找到收集入口、今日安排和任务记录。', 'today', 'nav-today', { overview: [
       { title: '引导进度', body: '查看已完成的步数，点击“继续新手引导”接着练习。扩展阅读可以按需要选择。' },
       { title: '快速收集', body: '用右上角的“快速收集”保存文章、摘录或想法。日期卡片上的“收集资料”也能进入收集页；小屏幕上可以从这里开始。' },
       { title: '日期与今日概览', body: '查看今天的安排、预计学习时间和时间预算。点击“收集资料”添加内容，或“生成今日清单”安排已有知识。' },
       { title: '四项统计', body: '“已存内容”是库里的条目总数；“今日待学习”是尚未完成的安排；“待处理任务”统计等待继续或失败的任务；“异常任务”只统计失败的任务。' },
       { title: '今日安排', body: '新学、到期复习和错题会汇总在这里。点击“开始”进入练习；暂时没空时可以“延期”“跳过”或“暂停”。“调整预算”可以修改每日学习时间。' },
-      { title: '处理动态', body: '查看 AI 拆解、批改等任务的进度。遇到等待或失败时，可进入“系统 → 任务”查看详情。' },
+      { title: '处理动态', body: '查看 AI 拆解、批改等任务的进度。遇到等待或失败时，打开任务记录查看详情。' },
       { title: '今日原则', body: '提醒你把注意力放在理解上。学习记录会保留回答、提示使用和后续修正，方便回顾。' },
     ] }),
     step('setup-model', '填写模型服务信息', '在 AI 模型区域填写供应商提供的 HTTPS 服务地址、模型名和密钥，勾选启用。已有配置可以直接使用；不要把密钥粘贴到笔记或教程中。', '拆解和批改需要真正可用的 AI 服务。', '地址、模型和启用状态已填好，密钥只在设置中保存。', 'system', 'settings-model', settings),
@@ -44,7 +44,7 @@ export const chapters = [
     action('capture-batch', '一次导入两个文件', '在“批量导入”同时选择刚下载的 .md 和 .txt 文件，不勾选 AI 拆解后导入。', '批量保存也应逐条保留来源。', '两份文件各自出现在收集结果中。', 'capture', 'capture-batch', 'import-batch'),
   ] },
   { id: 'process', title: '3. 拆解与核验', steps: [
-    action('process-ai', '用 AI 拆解原文', '对“小岚的读书分享”点击“AI 拆解”，等待结果。处理进度可以在“系统 → 任务”中查看。', '观察原文如何变成可选择的知识条目。', '原文下方出现拆解出的候选知识；失败时可到任务页查看原因。', 'library', 'note-process', 'process-done', { noteRole: 'capturedSource', needs: ['ai'] }),
+    action('process-ai', '用 AI 拆解原文', '对“小岚的读书分享”点击“AI 拆解”，等待结果。处理进度可以在任务记录中查看。', '观察原文如何变成可选择的知识条目。', '原文下方出现拆解出的候选知识；失败时可到任务页查看原因。', 'library', 'note-process', 'process-done', { noteRole: 'capturedSource', needs: ['ai'] }),
     step('process-group', '读懂来源和候选知识的关系', '展开来源分组，分别打开原文和拆解出的知识。检查 AI 是否加入了原文没有的事实。', 'AI 的整理和事实核验是不同环节。', '能沿来源回到原文；待核验事实仍显示限制。', 'library', 'library-content'),
     action('process-manual', '亲手整理一条观点', '对示例原文选择“手动整理为待选学”。标题写“先确定分享的问题”，用自己的话写小岚的个人安排；类型选“仅个人观点或虚构练习”，目标选“讲清原理”，保存。涉及事实的其他内容使用事实类型，并继续核验。', '手工整理适合保存你特别想学的一段内容。', '原文下方出现你整理的候选知识，保留标题、正文与出处。', 'library', 'note-extract', 'extract', { noteRole: 'capturedSource', sample: { title: '先确定分享的问题', body: '在本次虚构读书任务中，小岚先写下想讨论的问题，再选择对应摘录。这个安排仅用于她的分享，不代表对所有学习者都有效。', topic: '读书与知识整理', claimType: 'opinion' } }),
     external('process-search-config', '配置搜索与正文读取能力', '如要真实联网核验，在能力设置点击“前往正式 API 配置”，填写搜索服务信息，启用公开网页读取，保存后分别测试搜索与读取。暂不配置可把本项保留为“待配置”。', '核验必须有可读取的依据，搜索摘要不能代替正文。', '真实配置测试成功，或本项清楚保留为待配置。', 'system', 'settings-capabilities', { ...settings, needs: ['search'] }),
@@ -166,7 +166,7 @@ export const chapters = [
     preset('links-preview', '预览知识链接更新', '加载“链接与冲突”案例，打开“链接更新专用主题”的链接预览，核对将添加的成员链接以及原来的说明。', '先看系统准备修改哪部分链接。', '预览显示待添加的成员链接，保留专用主题的原文。', 'library', 'note-links', 'links-preview', 'conflicts', { noteRole: 'linkTopic' }),
     preset('links-sync', '确认同步链接', '在“链接更新专用主题”的预览中点击“确认更新链接”，再打开主题查看结果。', '保持应用与 Markdown 中的链接一致。', '专用主题的链接更新完成，原来的说明仍保留。', 'library', 'note-links', 'links-sync', 'conflicts', { noteRole: 'linkTopic' }),
     preset('conflicts-read', '认识外部编辑冲突', '加载“冲突”案例，在系统冲突页阅读旧版与新版的差别，再打开专用知识查看历史。此案例不会覆盖你手写的内容。', '冲突需要对照处理，不能静默选择某一版。', '看到明确的预设冲突报告及两个版本。', 'system', 'system-conflicts', 'conflicts-open', 'conflicts', { tab: 'conflicts', noteRole: 'conflictNote' }),
-    step('complete-review', '回顾核心体验', '看看核心流程进度，回顾如何保存原文、拆解知识、作答、整理理解、复习和输出。完成后，回正式库收集自己的第一份资料；也可以按兴趣选择扩展阅读。', '以后可以从今日页或左下角帮助入口，继续练习和查看教程。', '核心步骤都有完成记录；可以回正式库开始使用，或继续扩展阅读。', 'today', 'nav-today'),
+    step('complete-review', '回顾核心体验', '看看核心流程进度，回顾如何保存原文、拆解知识、作答、整理理解、复习和输出。完成后回到正式库，挑一个想继续追问的话题。', '以后可以再打开新手引导，继续练习或回顾操作。', '核心步骤都有完成记录，可以回到正式库继续使用。', 'today', 'nav-today'),
   ] },
 ];
 
@@ -220,7 +220,7 @@ export function getCurriculum(materialId) {
   if (curriculumCache.has(materialId)) return curriculumCache.get(materialId);
   const [keyword, semantic] = scenarioQueries[materialId];
   const overrides = {
-    'setup-welcome': { instruction: '这里是“今日”首页，集中查看学习安排和处理进度。左上角菜单可以打开导航，前往收集、知识库、学习和输出等页面。先按下面的介绍看看首页各块内容。' },
+    'setup-welcome': { instruction: '这里是练习库的今日安排。看看今天可以学什么，再找到收集资料和查看处理进度的入口。' },
     'capture-save': { sample: materialSample(materialId), expected: materialId === 'custom' ? '资料列表中出现你保存的材料，打开后可以查看原文、心得和出处。' : `资料列表中出现“${material.source.title}”，打开后可以查看原文摘录、心得示例和来源。` },
     'capture-source': { expected: '能读到完整选段、明确的省略标记、作者、链接和许可；模拟心得单独标明。' },
     'process-ai': { instruction: '对刚保存的原文点击“AI 拆解”，等待结果。完成后，看看原文被整理成了哪些候选知识。', expected: '当前原文下方出现拆解出的候选知识，可以逐条打开查看。' },

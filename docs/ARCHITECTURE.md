@@ -7,7 +7,9 @@ flowchart LR
   Web["网页 / 帮助"] --> HTTP["server · 同源 HTTP"]
   Tools["同机与 ChatGPT 工具"] --> HTTP
   HTTP --> Service["service · 本地业务编排"]
-  HTTP --> Feed["关注动态 · 独立来源缓存"]
+  HTTP --> Feed["动态 · 独立来源缓存"]
+  HTTP --> Space["故事、作品与对话"]
+  Space --> Store
   Feed --> Store
   Service --> Study["学习、主题、晋级建议"]
   Service --> Capture["收集、资料成员、导入结构"]
@@ -61,9 +63,9 @@ flowchart LR
 
 claims 继续为字符串数组；可选 claimChecks 使用 claimIndex、kind（formal/empirical/attribution）、subject 提供检索线索，不赋予核验通过资格。旧的默认反证搜索模板在渲染时映射为中性边界模板；自定义模板保持原文，模型评价附加一致的证据规则。
 
-2026-10-02 补充：新增 `src/chatgpt.mjs` 与 `src/mcp-chatgpt.mjs`，通过独立凭据和开关提供第一层会话收集、以及用户单独授权的 ChatGPT 知识库读取。原同机 MCP 的默认只读/提案规则不变。ChatGPT 读取仍需独立开启，不自动触发模型/搜索/向量操作；详见 [接口与权限](CHATGPT_MCP.md)。
+`src/chatgpt.mjs` 与 `src/mcp-chatgpt.mjs`，通过独立凭据和开关提供第一层会话收集、以及用户单独授权的 ChatGPT 知识库读取。原同机 MCP 的默认只读/提案规则不变。ChatGPT 读取仍需独立开启，不自动触发模型/搜索/向量操作；详见 [接口与权限](CHATGPT_MCP.md)。
 
-2026-09-20，施工计划 v1 的实现依据。计划中产品行为属于需求，导入资料中的文字永远不具备程序执行权限。
+导入资料、外部内容和模型返回的文字均不具备程序执行权限。
 
 ## 选型
 
@@ -102,7 +104,7 @@ Vault 中保存 source（原始资料）、knowledge（结构化/个人知识）
 
 核验调用时以 AI 适配器的账本所有者为准。`callLedger.evidence(jobId)` 仅投影该操作的 `id/phase/capability/turnId/ok`，经 `ai.getCallEvidence(jobId)` 供问答准备、完成及读回核对，不暴露响应正文、费用、凭据或正式资料。新手引导保持 `practice.ai === main.ai`，因此核对正式账本；材料校验、请求和草稿读写仍使用隔离练习 Store，练习库不能执行正式调用补记。无此读取接口的既有受控适配器使用服务本身的账本核对，不因缺少该方法放宽调用身份检查。
 
-本次已完成调用恢复 15 项、备份恢复 17 项及设置相关 67 项定向测试；最终综合验证、浏览器界面和真实供应商验收仍待完成。没有新增依赖或第三方资产，Android 未同步本次网页改动。
+调用恢复、设置与备份的历史证据及未覆盖项见[验证记录](TEST_RESULTS.md)。
 
 ## 模块与协作边界
 
@@ -166,7 +168,7 @@ settings `{dailyMinutes:25,timezone:'Asia/Singapore',scheduleTime:'08:00',focusT
 getSecret(capability,config) 核对配置绑定后返回实际密钥；getUsage() → `{callsToday,costMonth}`；recordCall({capability,model,inputTokens,outputTokens,cost,durationMs,ok,error?})。正式服务注入持久 callLedger；withCallContext 绑定原任务与批改轮次，用于保存响应的安全复用。
 generate 返回 `{text,usage}`；embed → `{vectors}`；search → `{results:[{title,url,snippet}]}`；readPage → `{url,title,text,fetchedAt}`；research → `{claim,evidence:[{url,title,excerpt,locator,fetchedAt,role}],limitations:[]}`。research 必须真实搜索、读取支持与反对方向，不可把 search snippet 当已读正文。错误抛 Error 带 code；默认不外发 local 数据。禁止服务返回/日志记录密钥，记录供应商错误需截断清洗。
 
-## 2026-09-29 对齐接口
+## 学习、关系与发现接口
 
 - `src/learning.mjs` 集中主题、今日安排、错题与结束练习结算；`src/knowledge-lifecycle.mjs` 根据已有证据提出建议，不自动确认理解。
 - `public/onboarding-materials.mjs` 保留五组经审阅的真实摘录、模拟心得、学习任务与第三方许可，不作为预建知识或证据。`getCurriculum(materialId)` 沿用原步骤身份与进度；`custom` 正文只存在隔离练习记录，不能混入公共素材。
@@ -191,9 +193,15 @@ processNote 的 retryJobId 只接受当前原文版本的实际任务。明确�
 
 证据写回不再用 stage 不等于 candidate 作为人工编辑证据；仍保护正文 hash、userEdited、acceptedResearchProposal、confirmedAt 和未完成会话。自动补证据保留 stage/depth/promotionReason/promotedAt/topic/prerequisites。接受研究修订仍校验 expectedHash，保留学习选择；integrated/core 回到 learning 并清除当前确认标记，原理解留在历史，不能静默认定新材料已被理解。
 
+## 发现与个人记录
+
+「发现」的推荐页以情景和问题为主，「动态」展示来源内容。推荐可以使用已获取的动态和本人选用的资料，不因打开推荐而付费生成话题或配图。「推荐」与「动态」分别管理隐藏记录。学习计划和知识晋级仍由学习与分类模块负责，故事里的选择不会触发晋级。
+
+`src/personal-space.mjs` 接入本机网页会话，沿用同源、会话和写操作校验。故事记录与偏好使用 `storyEntries` 和 `storyPreferences`。记录按资料库路径区分，更新时核对空间与版本。个人记录存入 SQLite，保留场景出处与本人各次回答，不会作为笔记自动交给检索、MCP 或模型。完整备份与路径边界见[数据说明](DATA.md)。
+
 ## 关注动态
 
-网页仅在访问「关注动态」时加载此页脚本和样式。正式库通过本机会话读取 `GET /api/reading-feed`，写入须通过同源与会话操作校验。更新只接受 `aihot` 或 `x`，不能由调用方传入网址、浏览器、命令或个人资料。练习库和外部接入工具没有该入口。首次主动更新后，再进入该页时会更新超过半小时的来源。没有常驻计时器。
+在「发现 → 动态」查看来源信息流。正式库通过本机会话读取 `GET /api/reading-feed`，写入须通过同源与会话操作校验。更新只接受 `aihot` 或 `x`，不能由调用方传入网址、浏览器、命令或个人资料。练习库和外部接入工具没有该入口。首次主动更新后，再进入该页时会更新超过半小时的来源。没有常驻计时器。
 
 - [AIHOT](https://aihot.news/agent) 使用匿名只读精选，每页最多 30 条，按站点提供的翻页位置读取更早的近期精选，直到接口声明没有下一页。沿用公网地址检查、固定连接、响应大小限制和条件请求，保留站内出处和原始链接。使用须符合[来源条款](https://aihot.news/terms)。
 - X 仅在 Windows 使用已安装在 `%LOCALAPPDATA%\Programs\chrome-use` 的 chrome-use。将本机选定的浏览器配置标识（UUID）单独写入 `%LOCALAPPDATA%\Zhixu\x-browser.txt`，不写登录凭据。使用已登录的浏览器和独立后台标签页，核对「为你推荐」后每次取至多 10 条渲染的帖子，排除带广告容器或无有效原帖链接的内容。连续浏览复用本次标签页，空闲 18 秒后恢复原选项并关闭自己的标签。重连时核对同一账户并跳过最近读到的帖子，推荐顺序可能变化。未配置、未登录或页面不匹配时明确提示，不能改读关注页或其他浏览器。
@@ -204,4 +212,6 @@ processNote 的 retryJobId 只接受当前原文版本的实际任务。明确�
 
 ## 问知序
 
-正式工作台、阅读页和动态页共用本标签页内的对话。仅在用户确认后，`POST /api/quick-chat` 将当前问题与本次全部完整问答交给已配置的模型，剔除其他字段，不取页面、笔记或其他聊天内容。每次检查会话、操作凭据、明确授权和用户与助手交替的历史格式。单个问题至多 4000 个字符，整次请求至多 2 MiB，不按轮数截断。超出容量不清空前文，不自动重发。保留既有模型调用预算、外发控制、计费与调用记录，练习环境禁用。
+工作台、阅读页和动态页使用同一个「问知序」入口。网页提交的成功问答按对话标识写入本机 SQLite 的 `chatTurns`。在「我的库」可查看和重开，支持新建或移除。重开只读取当前资料库路径下的记录。删除不会修改调用账本或以前的备份。
+
+`POST /api/quick-chat` 每次检查本机会话、操作凭据、主动同意与消息角色。网页续聊时还需核对本地会话和已保存的完整历史是否匹配。仅向当前配置的模型发送本次问题与选中对话的完整问答，不附带当前网页、笔记或其他对话。单个问题至多 4,000 个字符，整次请求至多 2 MiB，不按轮数截断。超出容量时保留前文，不自动重发。沿用既有预算、外发控制、计费与调用记录。练习环境禁用。

@@ -1,154 +1,61 @@
 # 知序学习工作台
 
-把收集的资料，变成自己的理解，再用到下一次学习、写作和决策中。
+在「发现」看一个情景，先做判断。在「学习」动手试一次，隔天还能接上。打开「我的库」，就能回看自己说过什么、试过什么、写出了什么。
 
-知序是一个本地优先的中文个人学习工作台。你可以保存原文、整理知识、练习与复习，并带着来源检索和输出；AI 按需参与，资料和学习记录保存在自己的电脑上。
+**本机网页版 · 0.x 开发预览**　[快速开始](#快速开始) · [指南](public/guide.html) · [文档](#文档) · [更新记录](CHANGELOG.md) · [CI](https://github.com/wmy5555/zhixu-learning-workbench/actions/workflows/ci.yml)
 
-**开发预览 v0.2.0 · 本地运行 · 中文界面与文档**
+## 第一次打开
 
-[跟着做一遍](docs/ONBOARDING.md) · [快速开始](#快速开始) · [文档](#文档) · [更新记录](CHANGELOG.md) · [CI 检查](https://github.com/wmy5555/zhixu-learning-workbench/actions/workflows/ci.yml)
+试试这道题。一场 AI 演示只放出了成功的那段录像。如果还能看一段，你想看它重复五次、换一份难处理的文件，还是出错后如何补救？
 
-## 一条资料的旅程
+选一个动作，看看新线索会不会让你改变判断。愿意多走一步，就写下你会怎样测试手边的工具。只想读一读也可以。回答和尝试留在本机，是否掌握仍要看练习和本人确认。
 
-### 01 · 收集
-
-保存原文与出处。读书摘录、课程笔记、网页材料和 AI 对话先留在原始资料中，随时可以回看。
-
-### 02 · 整理
-
-按需让 AI 拆解概念、主张、方法和问题。主动联网核验时，阅读证据、分歧与适用条件，再决定哪些内容值得继续学习。
-
-### 03 · 选择
-
-只需未来查找的材料留作参考，尚未决定的内容进入候选；希望消化的知识再加入学习安排。
-
-### 04 · 理解
-
-亲自解释和作答，记录反馈与修正，再确认自己的理解。自己的回答、AI 建议和最终确认内容分别保存。
-
-### 05 · 复习与应用
-
-回到到期知识，修正误解。需要写作、推进项目或做决策时，检索材料、回看来源，再带着引用形成输出。
-
-想跟着操作，可以从今日页或帮助入口开始新手引导。引导在独立练习库中进行；教程中的 AI 请求仍使用真实服务与预算，可能产生费用。完整步骤见 [新手实操说明](docs/ONBOARDING.md)。
-
-## 三种内容，各有位置
-
-| 保存什么 | 留住什么 |
+| 想做的事 | 从哪里开始 |
 | --- | --- |
-| 原始资料 | 实际收到的原文、出处与上下文。 |
-| 结构化材料 | 拆解得到的概念、主张、方法与问题，连同证据和限制。 |
-| 个人理解 | 你自己的解释、应用与最终确认内容。 |
+| 随便逛逛 | **发现 → 推荐**看图文话题和情景。顶部至多出现一条续读或精选故事。**动态**按来源浏览 AIHOT 和 X 推荐帖。 |
+| 接着学或练一件事 | **学习**继续上次的练习，也能查看今日安排、主题学习包、错题与历史。 |
+| 回看成果和出处 | **我的库 → 我的足迹**看判断和尝试。「作品」「资料」「对话」分别保存成果、原文与成功问答。需要引用资料写提纲或草稿时，用「问答与输出」。 |
+| 直接提问或收集 | 各页可以搜索、收集或打开「问知序」。对话和故事记录保存在本机，仅在对应资料库路径下显示。收藏原帖不会自动把它加入学习计划。 |
 
-保存不代表学会，AI 生成也不代表你已经理解。不是每条材料都需要进入学习队列。
+头像菜单提供设置和任务记录。首次可直接浏览，无需先配置模型。想完整体验收集、加工、练习和复习，可打开[实操引导](docs/ONBOARDING.md)。练习库与正式库分开，教程中的模型调用仍可能计费。
 
 ## 快速开始
 
-需要 **Node.js 24** 和 **pnpm 11.19.0**。本 README 面向本机运行的网页版，直接启动，无需构建。
-
-### 获取并运行
-
-使用 Git 获取项目：
+需要 **Node.js 24** 与 **pnpm 11.19.0**。已下载源码可跳过前两行。
 
 ```sh
 git clone https://github.com/wmy5555/zhixu-learning-workbench.git
 cd zhixu-learning-workbench
-```
-
-已下载仓库的读者直接进入项目目录，再安装依赖并启动：
-
-```sh
 npm install --global pnpm@11.19.0
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
-打开 [http://127.0.0.1:4318](http://127.0.0.1:4318)。服务默认仅监听本机回环地址。
+打开 [http://127.0.0.1:4318](http://127.0.0.1:4318)。本项目只监听本机回环地址，窄屏布局也遵守这个限制。
 
-### Windows 脚本入口
-
-安装 Node.js 24 后，也可以在项目目录中双击：
-
-| 文件 | 什么时候用 |
-| --- | --- |
-| `install.cmd` | 首次使用或依赖更新后，安装锁定依赖。 |
-| `start.cmd` | 后台启动服务并打开浏览器。 |
-| `stop.cmd` | 需要停止后台服务时。 |
-
-关闭浏览器不会停止后台服务。电脑关机或休眠时不保证执行复习调度，重新启动后补算今日安排。启动诊断与性能口径见 [启动说明](docs/STARTUP_PERFORMANCE.md)。
-
-### 第一次打开
-
-先检查资料文件夹、时区和每日学习时间，再保存一小段自己的材料。没有模型密钥也可以收集、编辑、本地查找、手动整理，并保留自己的回答与笔记。
-
-需要 AI 时，在设置中配置相应服务。Linux/macOS 保存供应商凭据前需设置私有的 `LEARNING_MASTER_KEY`，详见 [.env.example](.env.example)。应用不会自动加载 `.env`；已自行配置该文件时可显式运行：
-
-```sh
-node --env-file=.env src/server.mjs
-```
-
-## 更多能力
-
-| 想做什么 | 从这里了解 |
-| --- | --- |
-| 用自己的笔记工具管理资料 | 内容以 Markdown 保存，学习与任务记录存入 SQLite；支持 Obsidian 外部编辑与备份恢复。见 [数据说明](docs/DATA.md)。 |
-| 保存附件、阅读和编辑原文 | 支持图片、PDF 和 Word 原件；DOCX 可在本机提取有限范围的文字，核对后再主动提交 AI。格式边界见 [附件说明](docs/SOURCE_FILES.md)，编辑方式见 [编辑器说明](docs/MARKDOWN_EDITOR.md)。 |
-| 重新找到需要的知识 | 本地检索与来源回看，可选配置向量检索。检索范围、诊断与容量记录见 [检索说明](docs/SEARCH.md)。 |
-| 从 ChatGPT 收集会话 | 按授权保存实际传入的会话原文，整理摘要单独标明。连接与历史读取的要求见 [ChatGPT 接入](docs/CHATGPT_MCP.md) 和 [同步边界](docs/CHATGPT_SYNC.md)。 |
-| 让其他工具访问知识 | 主动启用 MCP，并按所选接口授权。连接要求与实测范围见 [MCP 说明](docs/MCP.md)。 |
-
-外观、阅读、学习条件、任务恢复等操作见 [使用指南](public/guide.html)。
+Windows 安装 Node.js 后也可以先双击 `install.cmd` 安装依赖，再双击 `start.cmd`。关闭网页不会停止由该脚本启动的服务，停止请用 `stop.cmd`。关机或休眠时无法保证执行复习调度，重新启动后会补算今日安排。
 
 ## AI 与隐私
 
-- **本地保存**：资料与学习记录保存在本机。不要把 `.data/`、`vault/`、`.env`、凭据或个人备份上传到公共仓库。
-- **按需配置**：模型、搜索、网页读取和向量能力分别配置。使用 AI 功能时，会向所配置的服务发送完成该操作所需的内容；联网核验还需搜索和网页读取能力。配置方法见 [服务说明](docs/PROVIDERS.md)。
-- **费用可查**：连接测试与模型调用可能收费。可查看用量、设置请求上限与预算；缺失用量或单价时，费用保留为未知。见 [用量与费用](docs/USAGE.md)。
-- **外部访问单独授权**：MCP 与 ChatGPT 接入默认关闭，需主动启用。允许 ChatGPT 读取知识后，内容会进入 ChatGPT 上下文；本地测试通过不代表你的账户已经连接。
-
-备份、恢复与外部编辑的边界见 [数据说明](docs/DATA.md)。
-
-## 当前状态
-
-当前为开发预览版，主要面向本机单用户使用。具体功能覆盖与验收边界以 [需求覆盖](docs/COVERAGE.md) 和 [测试记录](docs/TEST_RESULTS.md) 为准。
-
-本地测试和受控模拟不能代表你的供应商已经接通。真实资料的联网核验、语义检索和教学反馈质量仍需单独验收。
+- 原文和笔记以 Markdown 保存，学习、对话和任务记录保存在本机 SQLite。请勿把资料目录、`.data/`、`vault/`、`.env`、凭据或个人备份提交到公开仓库。
+- 模型、搜索、网页读取与向量服务分开配置。「问知序」发送前需同意传输当前问题与本段对话的完整问答。打开、重看对话不会调用模型。连接测试和其他主动发起的 AI 操作可能计费。
+- Linux/macOS 保存凭据前需设置私有的 `LEARNING_MASTER_KEY`，见 [.env.example](.env.example)。程序不会自动加载环境文件。已配置时可运行 `node --env-file=.env src/server.mjs`。
+- MCP 与 ChatGPT 收集和读取另行授权。启用读取后，所选内容可能进入外部工具的上下文。知序内置对话和从 ChatGPT 导入的原文各自保留来源。
 
 ## 文档
 
-| 想了解什么 | 文档入口 |
+| 主题 | 入口 |
 | --- | --- |
-| 日常使用与排障 | [使用指南](public/guide.html)、[新手引导](docs/ONBOARDING.md) |
-| 资料、文件与编辑 | [数据说明](docs/DATA.md)、[附件说明](docs/SOURCE_FILES.md)、[编辑器说明](docs/MARKDOWN_EDITOR.md) |
-| 模型、搜索与费用 | [服务配置](docs/PROVIDERS.md)、[检索说明](docs/SEARCH.md)、[用量与费用](docs/USAGE.md) |
-| 外部工具连接 | [MCP](docs/MCP.md)、[ChatGPT 接入](docs/CHATGPT_MCP.md)、[会话同步边界](docs/CHATGPT_SYNC.md) |
-| 启动与运行 | [启动诊断与性能](docs/STARTUP_PERFORMANCE.md) |
-| 功能边界与验收证据 | [需求覆盖](docs/COVERAGE.md)、[测试记录](docs/TEST_RESULTS.md)、[待办事项](docs/TODO.md) |
-| 版本与维护 | [更新记录](CHANGELOG.md)、[维护说明](docs/MAINTENANCE.md)、[公开审计记录](docs/PUBLIC_RELEASE_AUDIT.md)、[第三方资产来源](docs/DEPENDENCY_LICENSES.md) |
-
-<details>
-<summary>开发参考与历史记录</summary>
-
-- [架构与接口](docs/ARCHITECTURE.md)
-- [产品目标与施工计划](docs/BUILD_PLAN_v1.md)
-- [2026-09-29 设计对齐记录](docs/DESIGN_ALIGNMENT_2026-09-29.md)
-- [Android 历史样机说明](docs/ANDROID_SHARED_UI.md)：记录历史实现与验收，不作为当前网页仓库的构建入口。
-
-</details>
+| 日常使用 | [使用指南](public/guide.html) · [学习与计时](docs/WEB-FEATURES.md) · [新手引导](docs/ONBOARDING.md) |
+| 保存与查找 | [数据与恢复](docs/DATA.md) · [附件](docs/SOURCE_FILES.md) · [阅读](docs/READING_DESK.md) · [编辑](docs/MARKDOWN_EDITOR.md) · [检索](docs/SEARCH.md) |
+| 外部服务 | [配置](docs/PROVIDERS.md) · [用量与费用](docs/USAGE.md) · [提示词](docs/PROMPTS.md) · [MCP](docs/MCP.md) · [ChatGPT 接入](docs/CHATGPT_MCP.md) · [增量同步](docs/CHATGPT_SYNC.md) |
+| 开发维护 | [架构](docs/ARCHITECTURE.md) · [网页模块](docs/WEB_ARCHITECTURE.md) · [界面规范](docs/UI-DESIGN.md) · [维护与发布](docs/MAINTENANCE.md) · [启动诊断](docs/STARTUP_PERFORMANCE.md) · [Windows 更新](docs/WINDOWS_UPDATE.md) |
+| 验证和历史 | [验证范围与待办](docs/TEST_RESULTS.md) · [审阅跟进](docs/PR_REVIEW_FOLLOWUP.md) · [公开审计](docs/PUBLIC_RELEASE_AUDIT.md) · [第三方资产](docs/DEPENDENCY_LICENSES.md) |
 
 ## 参与贡献
 
-欢迎通过 [Issue](https://github.com/wmy5555/zhixu-learning-workbench/issues) 反馈问题或提出建议。描述实际现象、复现步骤和期望结果即可；示例请使用合成资料，移除个人内容与凭据。
+请先读[贡献指南](CONTRIBUTING.md)和[维护说明](docs/MAINTENANCE.md)。AI Agent 还需遵循 [AGENTS.md](AGENTS.md)。项目基于 Node.js 24、ESM、原生 HTML/CSS/JavaScript 和 SQLite，无需网页构建步骤。
 
-提交修改前请阅读 [贡献指南](CONTRIBUTING.md) 和 [维护说明](docs/MAINTENANCE.md)；AI Agent 还需遵循 [AGENTS.md](AGENTS.md)。从最新 `main` 创建聚焦单一问题的分支，按影响范围验证并补充文档，再按项目约定提交 Pull Request。
+按影响范围选择检查。完整验证用 `pnpm verify`，包含仓库检查、全部测试和本地检索质量检查。运行依赖审计用 `pnpm audit --prod --audit-level high`。Linux/macOS 的加密测试使用临时随机主密钥。
 
-主要技术栈为 Node.js 24、ESM、原生 HTML/CSS/JavaScript、Markdown 与 SQLite。完整验证与运行依赖审计入口：
-
-```sh
-pnpm verify
-pnpm audit --prod --audit-level high
-```
-
-`verify` 依次运行仓库检查、全部测试和本地检索质量检查。日常修改按影响范围选择必要检查，PR 与合并遵循项目规则；Linux/macOS 的加密测试使用临时随机主密钥，不复用真实凭据。
-
-发现安全问题，请按 [安全报告说明](SECURITY.md) 处理，不在公开 Issue 中粘贴敏感信息。
+[反馈问题](https://github.com/wmy5555/zhixu-learning-workbench/issues)时请提供合成示例、实际结果和期望结果。安全问题按[安全报告说明](SECURITY.md)处理。

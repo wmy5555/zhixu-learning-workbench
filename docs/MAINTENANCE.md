@@ -8,7 +8,7 @@
 
 必需检查名称：`Quality (ubuntu-latest)`、`Quality (windows-latest)`、`Secrets`、`Dependencies`。Quality 使用 Node 24、固定 pnpm、锁定依赖，运行仓库检查、全部 Node 测试和小型中文检索质量检查。Linux 临时加密密钥仅用于合成测试。Web/Node 部分没有构建/类型系统，因此不设置虚假的 Web 构建/类型检查。
 
-移动端工程已从本仓移出；[Android 历史样机说明](ANDROID_SHARED_UI.md)保留当时的基线和验收记录，其中的仓内路径与构建命令仅适用于历史版本。
+移动端工程已从本仓移出。[Android 历史样机说明](https://github.com/wmy5555/zhixu-learning-workbench/blob/7d3e60d81dbc2b93a0b52bf5aa230d58c24de4dc/docs/ANDROID_SHARED_UI.md)保留当时的基线和验收记录，仓内路径与构建命令仅适用于历史版本。
 
 CI 文件不等于服务器端合并保护。Branch protection 是否可用取决于 GitHub 套餐和仓库可见性；不为启用功能擅自变更可见性或付费升级。若服务器不支持，维护 Agent 仍须等待四项检查全部通过，且明确说明不是强制阻断。
 
