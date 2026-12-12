@@ -33,14 +33,30 @@ body:not(.onboard-active):has(> #quick-chat-open:not([hidden])) .workspace > mai
 #quick-chat-open[hidden], .onboard-active #quick-chat-open, .nav-open #quick-chat-open,
 .onboard-active #quick-chat, #quick-chat [hidden] { display: none; }
 #quick-chat-open[aria-expanded="true"] { visibility: hidden; }
-.reader-top #quick-chat-open, .feed-toolbar #quick-chat-open { min-height: 36px; padding: 5px 11px; }
-.feed-toolbar #quick-chat-open { margin-left:auto; }
-@media (max-width:400px) {
-  .feed-toolbar #quick-chat-open { padding: 4px 10px; gap:5px; }
-  .feed-toolbar .segmented button { padding-inline:8px; }
+.reader-top #quick-chat-open { min-height: 36px; padding: 5px 11px; }
+#ask-slot #quick-chat-open {
+  position: relative;
+  width: 104px;
+  min-height: 42px;
+  padding: 6px 0;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 0;
+  background: var(--accent-ink);
+  color: var(--canvas);
+  visibility: visible;
 }
-@media (max-width:360px) {
-  .feed-toolbar #quick-chat-open svg {display:none}
+#ask-slot #quick-chat-open svg { width: 19px; height: 19px; color: inherit; }
+#ask-slot #quick-chat-open:hover, #ask-slot #quick-chat-open[aria-expanded="true"] { background: var(--ink); }
+#ask-slot #quick-chat-open.chat-busy::after {
+  position: absolute; top: 1px; right: 2px; border: 2px solid var(--canvas); box-sizing: content-box;
+}
+@media (max-width: 760px) {
+  #ask-slot #quick-chat-open { width: 86px; min-height: 38px; gap: 6px; }
+}
+@media (max-width: 364px) {
+  #ask-slot #quick-chat-open { width: 38px; }
+  #ask-slot #quick-chat-open span { display: none; }
 }
 #quick-chat {
   --chat-width: min(410px, 100vw);
@@ -81,7 +97,38 @@ body:not(.onboard-active):has(> #quick-chat-open:not([hidden])) .workspace > mai
   margin-right: auto;
   font: 500 20px/1.5 var(--font-editorial);
 }
-#quick-chat-clear { font-size: 13px; }
+#quick-chat-browse, #quick-chat-new {
+  min-height: 38px; padding: 4px 9px; font-size: 14px; white-space: nowrap;
+}
+#quick-chat-new { border-radius: 20px; background: var(--soft); gap: 5px; }
+#quick-chat-new svg { width: 16px; height: 16px; }
+#quick-chat-browse[aria-expanded="true"], #quick-chat-new:hover { color: var(--accent-ink); }
+#quick-chat-archive { grid-row: 2 / -1; overflow-y: auto; padding: 24px 20px; overscroll-behavior: contain; }
+#quick-chat-label { font: 500 21px/1.45 var(--font-editorial); margin: 0 0 14px; }
+#quick-chat-list-status { padding-block: 10px; color: var(--secondary); font-size: 14px; }
+#quick-chat-list { margin: 0; padding: 0; list-style: none; }
+#quick-chat-list li {
+  display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding-block: 6px;
+}
+.quick-chat-resume {
+  display: grid; flex: 1; text-align: left; font-size: 15px; line-height: 1.65;
+  min-width: 0; gap: 3px; padding: 8px; border-radius: 10px; color: var(--ink);
+}
+.quick-chat-resume span {
+  overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.quick-chat-resume small { font-size: 12px; color: var(--secondary); }
+.quick-chat-resume:hover, .quick-chat-resume[aria-current] { background: var(--soft); }
+.quick-chat-resume[aria-current] span { color: var(--accent-ink); font-weight: 600; }
+#quick-chat .quick-chat-delete { font-size: 13px; color: var(--secondary); min-height: 42px; }
+#quick-chat .quick-chat-delete:hover { color: var(--danger); }
+#quick-chat :is(button,textarea):disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 365px) {
+  #quick-chat > header { padding-inline: 10px; gap: 4px; }
+  #quick-chat-browse, #quick-chat-new { padding-inline: 6px; }
+  #quick-chat-new svg { display: none; }
+}
 .quick-chat-history {
   position: relative;
   padding: 20px 22px;
@@ -128,7 +175,7 @@ body:not(.onboard-active):has(> #quick-chat-open:not([hidden])) .workspace > mai
   overflow-wrap: anywhere;
 }
 #quick-chat-error { color: var(--danger); }
-#quick-chat-error a { white-space:nowrap; text-decoration:underline; }
+#quick-chat-error button { color: var(--accent-ink); font-size: 13px; }
 #quick-chat-settings { font-size: 13px; color: var(--accent-ink); }
 #quick-chat-question {
   width: 100%;

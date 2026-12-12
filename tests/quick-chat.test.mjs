@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { knownPurpose } from '../src/call-purpose.mjs';
+import { createQuickChat } from '../public/web/quick-chat.mjs';
 import { createApp } from '../src/server.mjs';
 import { createService } from '../src/service.mjs';
 
@@ -37,7 +38,20 @@ async function fixture(t, answer = n => ({ text: '回答 ' + n })) {
     assert.equal(response.status, status, result.error || route);
     return result;
   }
-  return { post, service, calls, contexts, cookie, onboarding: app.onboarding };
+  async function request(path, { method = 'GET', body, auth = headers } = {}) {
+    const response = await fetch(new URL(path,base), {
+      method, headers: { ...auth, 'content-type':'application/json' }, body:JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok) throw Object.assign(Error(result.error), {code:result.code, status:response.status});
+    return result;
+  }
+  const api = {
+    getContext:()=>({version:0}), request,
+    get:path=>request(path),
+    post:(path,body)=>request(path,{method:'POST',body}),
+  };
+  return { post, service, calls, contexts, cookie, onboarding: app.onboarding, api };
 }
 
 test('问知序校验会话、操作凭据、单次外发授权、问题与历史，关闭模型或练习入口都不能发起调用', async t => {
@@ -128,4 +142,73 @@ test('问知序生成中阻止重复发送，空响应不重试，失败后可�
   assert.equal(calls.length, 1);
   assert.equal((await post(question)).answer, '继续');
   assert.equal(calls.length, 2);
+});
+
+test('对话按本机空间独立留存，重开只带该段记录，读取和删除不调用模型', async t => {
+  const { api, service, calls, cookie } = await fixture(t);
+  const { space } = await api.get('/api/bootstrap');
+  assert.equal(typeof space, 'string');
+  let enabled = true;
+  const open = () => createQuickChat({
+    api, getSpace:()=>space, inGuide:()=>false,
+    getAI:()=>({enabled, model:'controlled', hasKey:true, baseUrl:'https://example.invalid'}),
+  });
+  const first = open();
+  const one = first.id;
+  await first.send('岗位甲',true);
+  first.start();
+  const two = first.id;
+  await first.send('岗位乙',true);
+  enabled = false;
+  const next = open();
+  const summaries = await next.list();
+  assert.deepEqual(summaries.map(row=>[row.id,row.title,row.count]),[[two,'岗位乙',1],[one,'岗位甲',1]]);
+  await next.resume(one);
+  assert.deepEqual(next.history,[{role:'user',content:'岗位甲'},{role:'assistant',content:'回答 1'}]);
+  await next.send('未配置',true);
+  enabled = true;
+  await next.send('未授权');
+  assert.equal(calls.length,2);
+  const stale = open();
+  await stale.resume(one);
+  await next.send('继续',true);
+  assert.deepEqual(JSON.parse(calls[2].prompt), {
+    history:[{role:'user',content:'岗位甲'},{role:'assistant',content:'回答 1'}], question:'继续',
+  });
+  await assert.rejects(stale.send('旧的追问',true),{code:'VERSION_CONFLICT'});
+  await assert.rejects(stale.remove(one,1),{code:'VERSION_CONFLICT'});
+  const url = '/api/personal/conversations/' + one;
+  await assert.rejects(api.request(url,{method:'DELETE',body:{count:2,space},auth:{cookie}}),{status:403});
+  await assert.rejects(api.request(url,{method:'DELETE',body:{count:2,space:'另一个库'}}),{code:'VERSION_CONFLICT'});
+  await next.remove(one,2);
+  assert.notEqual(next.id,one);
+  assert.deepEqual(next.history,[]);
+  await assert.rejects(stale.resume(one),{code:'NOT_FOUND'});
+  assert.deepEqual((await next.list()).map(row=>row.id),[two]);
+  await next.resume(two);
+  assert.deepEqual(next.history,[{role:'user',content:'岗位乙'},{role:'assistant',content:'回答 2'}]);
+  assert.equal(calls.length,3);
+  assert.deepEqual(service.store.list(),[]);
+});
+
+test('回答未返回时不允许另一窗口删除，失败提问不混入可发送的已完成轮次', async t => {
+  const started = Promise.withResolvers(), finish = Promise.withResolvers();
+  const { api, post, calls } = await fixture(t, n => {
+    if (n === 1) return {text:'开始'};
+    started.resolve();
+    return finish.promise;
+  });
+  const { space } = await api.get('/api/bootstrap');
+  const conversation = crypto.randomUUID(), data = {...question,space,conversation,history:[]};
+  await post(data);
+  const history = [{role:'user',content:question.question},{role:'assistant',content:'开始'}];
+  const pending = post({...data,history,question:'还没有回答'},502);
+  const path = '/api/personal/conversations/' + conversation;
+  try {
+    await Promise.race([started.promise,pending]);
+    await assert.rejects(api.request(path,{method:'DELETE',body:{space,count:1}}),{code:'VERSION_CONFLICT'});
+  } finally { finish.resolve({text:' '}); }
+  assert.equal((await pending).code,'INVALID_RESPONSE');
+  assert.deepEqual((await api.get(path)).turns.map(row=>row.question),[question.question]);
+  assert.equal(calls.length,2);
 });

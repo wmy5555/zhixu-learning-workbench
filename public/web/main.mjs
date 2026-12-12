@@ -520,6 +520,6 @@ window.addEventListener('hashchange',async()=>{const target=location.hash.slice(
 try { await onboarding.initialize();await refreshBoot();await go(location.hash.slice(1)||'today',{replace:true});
   const startOpen = new URLSearchParams(location.search).get('chat') === '1';
   if (!startOpen || onboarding.active) await onboarding.ready();
-  mountQuickChat({ api, go, startOpen, getAI:()=>state.boot?.settings?.ai, inGuide:()=>onboarding.active });
+  mountQuickChat({ api, go, startOpen, getSpace:()=>state.boot?.space, getAI:()=>state.boot?.settings?.ai, inGuide:()=>onboarding.active });
 }
 catch(error){$('#main').innerHTML=empty('暂时连接不上知识空间',error.message,btn('重新连接','reload','primary'));}

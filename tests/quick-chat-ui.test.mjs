@@ -5,13 +5,13 @@ import { createQuickChat, mountQuickChat } from '../public/web/quick-chat.mjs';
 function fixture(answer = async () => ({ answer:'合成答复' })) {
   const requests = [];
   const config = { enabled:true, hasKey:true, model:'example', baseUrl:'https://example.invalid' };
-  const context = { version:0, practiceId:'', active:false };
+  const context = { version:0, practiceId:'', active:false, space:'test-space' };
   const chat = createQuickChat({
     api:{
       getContext:() => context,
       post:(path, data) => { requests.push({path, data}); return answer(data); },
     },
-    getAI:() => config,
+    getAI:() => config, getSpace:() => context.space,
     inGuide:() => context.active,
     page:'不应外发的原文', notes:['不应外发的笔记'],
   });
@@ -27,16 +27,18 @@ test('每轮必须明确同意，只发送自己写的问题和本次对话的�
   for (let i = 1; i <= 5; i++) await chat.send('  问题' + i + '  ', true);
   await chat.send('又一次没有授权');
   assert.equal(requests.length, 5);
-  assert.deepEqual(requests[0], {path:'/api/quick-chat', data:{question:'问题1', history:[], allowCloud:true}});
+  const conversation = chat.id;
+  assert.deepEqual(requests[0], {path:'/api/quick-chat', data:{conversation, space:'test-space', question:'问题1', history:[], allowCloud:true}});
   assert.deepEqual(requests[4].data, {
-    question:'问题5',
+    conversation, space:'test-space', question:'问题5',
     history:[1,2,3,4].flatMap(i=>[
       {role:'user', content:'问题'+i},
       {role:'assistant', content:'问题'+i+'的回答'},
     ]),
     allowCloud:true,
   });
-  chat.clear();
+  chat.start();
+  assert.notEqual(chat.id, conversation);
   await chat.send('从头开始',true);
   assert.deepEqual(requests[5].data.history, []);
 });
@@ -75,6 +77,31 @@ test('同一时间只发一次，失败不重发，不把失败提问带给下�
   assert.equal(chat.pending, false);
   await chat.send('现在再问', true);
   assert.deepEqual(requests[2].data.history, []);
+});
+
+test('切换本机资料库后清除上一段对话，不采用迟到的历史读取', async () => {
+  const response = Promise.withResolvers();
+  let space = 'first';
+  const requests = [];
+  const chat = createQuickChat({
+    api:{
+      getContext:()=>({version:0}), get:()=>response.promise,
+      post:async (path, data)=>{ requests.push(data); return {answer:'第一轮回答'}; },
+    },
+    inGuide:()=>false, getSpace:()=>space,
+    getAI:()=>({enabled:true,hasKey:true,model:'example',baseUrl:'https://example.invalid'}),
+  });
+  await chat.send('已完成的对话',true);
+  const previous = chat.id;
+  const resume = chat.resume(previous);
+  space = 'second';
+  assert.ok(chat.syncSpace());
+  response.resolve({id:previous,space:'first',turns:[{question:'另一个库',answer:'旧回答'}]});
+  await assert.rejects(resume,/切换学习空间/);
+  await chat.send('新的对话',true);
+  assert.notEqual(requests[1].conversation,previous);
+  assert.equal(requests[1].space,'second');
+  assert.deepEqual(requests[1].history,[]);
 });
 
 test('长回答不会清除前文，下一轮继续携带完整的问答', async () => {
@@ -117,7 +144,7 @@ test('打开不外发，输入法确认和普通换行不发送，收起保留�
     }
   });
   mountQuickChat({
-    startOpen:true,
+    startOpen:true, getSpace:()=>'test-space',
     api:{ getContext:()=>context, post:async (url, body) => { requests.push(body); throw Error('此次请求未完成'); } },
     getAI:()=>({enabled:true,hasKey:true,model:'example',baseUrl:'https://example.invalid'}),
     inGuide:()=>false,

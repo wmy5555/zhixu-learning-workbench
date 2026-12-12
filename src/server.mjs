@@ -4,6 +4,7 @@ import { createRecycleBin } from './recycle-bin.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createPersonalSpace } from './personal-space.mjs';
 import { createReadingFeed } from './reading-feed.mjs';
 import { createService } from './service.mjs';
 import { atomicWrite } from './atomic-write.mjs';
@@ -41,6 +42,7 @@ export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR
   if (typeof purgeToken !== 'string' || purgeToken !== '' && !/^[A-Za-z0-9_-]{43,128}$/.test(purgeToken)) throw new Error('LEARNING_PURGE_TOKEN must be an independent random token (43–128 URL-safe characters).');
   const service = supplied || createService({ dataDir, vaultDir });
   const mainService = service;
+  const personal = createPersonalSpace(service);
   const readingFeed = createReadingFeed({ dataDir, service, providers: feedProviders });
   const onboarding = createOnboarding({ dataDir, mainService });
   const assistOnboarding = createOnboardingAssistant({ ai: mainService.ai, getState: onboarding.state, getSettings: mainService.settings });
@@ -77,7 +79,7 @@ export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR
         let rel=url.pathname==='/'?'index.html':decodeURIComponent(url.pathname.slice(1));
         if (rel.includes('..') || rel.includes('\\') || rel.includes('\0')) fail('路径无效。','PATH_ESCAPE',403);
         const file=vendorAssets[rel] || path.join(publicDir,rel); if(!fs.existsSync(file)||!fs.statSync(file).isFile())fail('页面不存在。','NOT_FOUND',404);
-        const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8'};
+        const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8'};
         // Only the read-only guide may be embedded by our own help dialog.
         const frameAncestors = file === path.join(publicDir, 'guide.html') ? "'self'" : "'none'";
         res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors ${frameAncestors}; form-action 'self'`}); if(method==='HEAD')res.end();else fs.createReadStream(file).pipe(res);return;
@@ -138,8 +140,12 @@ export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR
         return res.end(media.body);
       }
       if (url.pathname === '/api/quick-chat' && method === 'POST') {
-        const input = await readJSON(req, 2 * 1024 * 1024, '本次对话超出请求大小限制，尚未发送给模型。请在新标签页开始对话。');
-        return json(res, 200, await mainService.quickChat(input));
+        const input = await readJSON(req, 2 * 1024 * 1024, '本次对话超出请求大小限制，尚未发送给模型。请新建对话后再发送。');
+        return json(res, 200, await personal.chat(input));
+      }
+      if (parts[1] === 'personal') {
+        const payload = ['PUT','DELETE'].includes(method) ? await readJSON(req, 2 * 1024 * 1024) : {};
+        return json(res, 200, personal.route(method, parts, payload));
       }
       const binaryUpload = /\/uploads$/.test(url.pathname) && method === 'POST';
       const restoreRequest = parts.length === 2 && parts[1] === 'restore' || parts.length === 4 && parts[1] === 'practice' && parts[3] === 'restore';
@@ -201,9 +207,12 @@ export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR
         res.writeHead(200, { 'Content-Type': file.descriptor.mime, 'Content-Length': file.bytes.length, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy':"sandbox; default-src 'none'; frame-ancestors 'self'", 'Content-Disposition': `${inline?'inline':'attachment'}; filename="attachment.${file.descriptor.id.split('.').at(-1)}"; filename*=UTF-8''${encodeURIComponent(file.descriptor.name)}` });
         res.end(file.bytes); return;
       }
-      else if(resource==='bootstrap'&&method==='GET'){result=service.bootstrap();if(practiceId)result.conflicts.push(...service.store.records('onboardingConflicts'));}
+      else if(resource==='bootstrap'&&method==='GET'){result=service.bootstrap();if(!practiceId)result.space=personal.space();if(practiceId)result.conflicts.push(...service.store.records('onboardingConflicts'));}
       else if(resource==='library'&&method==='GET')result=service.library(query);
-      else if(resource==='notes'&&!id&&method==='GET')result={notes:service.publicNotes(service.listNotes(query).filter(n=>!n.meta.excerptOnly))};
+      else if(resource==='notes'&&!id&&method==='GET'){
+        const visible=service.listNotes(query).filter(n=>!n.meta.excerptOnly);
+        result={notes:query.view==='versions' ? visible.map(({id,hash})=>({id,hash})) : service.publicNotes(visible)};
+      }
       else if(resource==='notes'&&id==='merge'&&method==='POST')result=service.merge(body);
       else if(resource==='notes'&&id&&!action&&method==='GET')result=service.readPublicNote(id);
       else if(resource==='notes'&&id&&!action&&method==='PUT')result=service.editNote(id,body);

@@ -33,7 +33,7 @@ export function createQuickChat({ ai, settings }) {
     } catch (error) {
       if (error?.code === 'PROVIDER_ERROR' && (error.status === 413 ||
           /context[_ ]length|context window|prompt is too long|too many input tokens|maximum number of tokens|上下文.{0,12}(过长|超过|超出|上限)/i.test(error.message))) {
-        fail('本次对话超出模型容量。记录和草稿已保留，请缩短问题或在新标签页开始对话。', 'CHAT_CONTEXT_LIMIT', 413);
+        fail('本次对话超出模型容量。记录和草稿已保留，请缩短问题或新建对话后再发送。', 'CHAT_CONTEXT_LIMIT', 413);
       }
       throw error;
     } finally {
