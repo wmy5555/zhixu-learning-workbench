@@ -3,6 +3,10 @@ import { springEnter } from './cds/motion-bridge.mjs';
 
 // Icons and the wordmark come exclusively from the selected 14328 prototype.
 const shapes = {
+  discover:'<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
+  swap:'<path d="M4 9a8.2 8.2 0 0 1 14-3L21 9m0-5v5h-5M20 15a8.2 8.2 0 0 1-14 3l-3-3m0 5v-5h5"/>',
+  omit:'<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+  back:'<path d="M20 12H4m6 6-6-6 6-6"/>',
   leaf:'<path d="M5 19C2 9 8 3 20 3c1 12-5 18-15 16Z"/><path d="m4 20 12-12M8 16v-6m0 6h6"/>',
   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
   plus:'<path d="M12 4v16M4 12h16"/>',

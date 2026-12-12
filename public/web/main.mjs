@@ -1,3 +1,5 @@
+import { mountShell, updateShell } from './navigation.mjs';
+import { createJourney } from './journey.mjs';
 import { mountQuickChat } from './quick-chat.mjs';
 import { softwareUpdateHTML, mountSoftwareUpdate } from './software-update.mjs';
 import { unavailableHTML, mountUnavailable } from './today-unavailable.mjs';
@@ -27,9 +29,10 @@ import { classificationInputs } from '../classification-review.mjs';
 
 installInputModality(document.documentElement, document);
 
-const navigation = [['home','今日','today'],['plus','收集与加工','capture'],['spark','关注动态','feed'],['book','知识库','library'],['check','学习与错题','study'],['layers','主题学习包','topics'],['network','检索与发现','search'],['chat','问答与输出','output']];
-const state = { boot:null, route:'today', sequence:0, dirty:false, saving:0, readerReturn:'library', note:null, session:null, scroll:new Map() };
+
+const state = { boot:null, route:'discover', sequence:0, dirty:false, saving:0, readerReturn:'library', note:null, session:null, scroll:new Map() };
 const context={api,state,go,refreshBoot,formModal,submit,watchForm,savedForm,processSource};
+const journey = createJourney({api, state, go, refreshBoot});
 const library = createLibraryPage(api);
 const bootstrap = createBootstrapLoader(api, state);
 const search = createSearchPage({ api, getNotes: () => state.boot.notes, getSequence: () => state.sequence, go, submit });
@@ -39,6 +42,7 @@ const readerData=createReaderData(api);
 async function beforeLeave(){
  if(state.saving){notify('正在保存，请等操作返回后继续。');return false;}
  for(const d of [...$$('dialog[open]')].reverse())if(d.beforeClose&&!await d.beforeClose())return false;
+ if (state.beforeRoute && !await state.beforeRoute()) return false;
  return !state.dirty||await confirm('离开未保存的输入？','先保存页面输入，或确认放弃后继续引导。','放弃输入并继续');
 }
 const formData = form => Object.fromEntries(new FormData(form));
@@ -58,12 +62,9 @@ const study = createStudyWorkspace({
   },
 });
 function shell() {
-  const view = state.route.split('/')[0], pending = pendingPlan(state.boot?.today).items.length;
-  const topics = [...new Set(list(state.boot?.notes).map(note=>note.meta?.topic).filter(Boolean))].slice(0,5);
-  $('#sidebar').innerHTML = `<a class="logo" href="#today">${icon('leaf')}<span class="wordmark">知序<small>ZHIXU</small></span></a>${link(`${icon('search')}<span>搜索你的知识</span><kbd>Ctrl K</kbd>`,'search','search-button')}${link(`${icon('plus')}收集新内容`,'capture','capture-button')}<p class="nav-label">工作台</p><nav class="nav-list" aria-label="工作台">${navigation.filter(([,,route])=>route!=='feed'||!api.getContext().practiceId).map(([symbol,label,route])=>btn(`${icon(symbol)}<span>${label}</span>${route==='today'&&pending?`<span class="count">${pending}</span>`:''}`,'navigate','',`data-route="${route}" ${view===route?'aria-current="page"':''}`)).join('')}</nav>${topics.length?`<section class="topics"><div class="nav-label">我的主题</div>${topics.map(topic=>btn(`<span class="dot clay"></span>${e(topic)}`,'topic-search','',`data-topic="${e(topic)}"`)).join('')}</section>`:''}<div class="sidebar-bottom"><p class="sidebar-note">让思考，有迹可循。</p>${link(`${icon('settings')}系统设置`,'settings')}<div class="profile"><span class="avatar">知</span><div>我的知识空间<small>本地保存 · 自己的节奏</small></div></div></div>`;
-  $('#page-name').textContent = navigation.find(item=>item[2]===view)?.[1] || ({focus:'学习时长',relations:'知识联系',history:'完整学习历史',manage:'设置与管理',settings:'系统设置',jobs:'处理动态',edit:'编辑资料',read:'我的书桌'}[view]) || '知序';
+  updateShell(state.route, Boolean(api.getContext().practiceId || onboarding.active));
   const theme = $('#theme'), dark = document.documentElement.classList.contains('dark');
-  if (!theme.firstElementChild) theme.innerHTML = `<span class="theme-icon theme-sun" aria-hidden="true">${icon('sun')}</span><span class="theme-icon theme-moon" aria-hidden="true">${icon('moon')}</span>`;
+  if (!theme.querySelector('.theme-icon')) theme.innerHTML = `<span class="theme-icon theme-sun" aria-hidden="true">${icon('sun')}</span><span class="theme-icon theme-moon" aria-hidden="true">${icon('moon')}</span>`;
   theme.setAttribute('aria-pressed', String(dark));
   theme.setAttribute('aria-label', dark ? '切换日间模式' : '切换夜间模式');
   theme.title = dark ? '切换日间模式' : '切换夜间模式';
@@ -103,9 +104,12 @@ async function go(route, { replace = false, force = false, guide = false, speed 
   if(state.saving&&!force){notify('正在保存，请等这次操作返回后再切换。');return false;}
   const dialogs=$$('dialog[open]');
   if(!force)for(const dialog of [...dialogs].reverse())if(dialog.beforeClose&&!await dialog.beforeClose())return false;
+  if (state.beforeRoute && !await state.beforeRoute()) return false;
   if (state.dirty && !force && !await confirm('放弃还没保存的输入？','当前输入还没有保存。取消可继续编辑，确认后会放弃这次输入。','放弃输入并离开')) return false;
   const fromVersion = api.getContext().version;
+  state.beforeRoute = null;
   await onboarding.prepareRoute(route);
+  if ((onboarding.active || api.getContext().practiceId) && /^(discover|feed|learn|mine|story|work)(\/|$)/.test(route)) route='today';
   // Adopt a ready snapshot between pages. A pending read never holds navigation
   // or changes the bootstrap underneath an already mounted reader.
   bootstrap.publish();
@@ -121,16 +125,16 @@ async function go(route, { replace = false, force = false, guide = false, speed 
   state.dirty = false;
   state.scroll.set(state.route, window.scrollY);
   if (route !== state.route) {
+    if (route.startsWith('story/')) state.storyFrom=/^(discover|feed|mine|learn|work)(\/|$)/.test(state.route) ? state.route : 'discover';
     const version = api.getContext().version;
     const resumesReader = state.readerEdit?.route === route && state.readerEdit.version === version;
     if (route.startsWith('read/') && !state.route.startsWith('read/') && !resumesReader) state.readerReturn = state.route.startsWith('edit/') ? 'library' : state.route;
     const editsReader = state.route.startsWith('read/') && route === 'edit/' + state.route.slice(5);
     state.readerEdit = editsReader && fromVersion === version ? { route: state.route, version } : null;
   }
-  state.route = route || 'today';
+  state.route = route || 'discover';
   const sequence = ++state.sequence;
   document.documentElement.classList.toggle('reading-mode', state.route.startsWith('read/'));
-  document.documentElement.classList.remove('nav-open');
   if (replace) history.replaceState(null,'',`#${state.route}`); else history.pushState(null,'',`#${state.route}`);
   shell();
   delete $('#main').dataset.route;
@@ -138,7 +142,10 @@ async function go(route, { replace = false, force = false, guide = false, speed 
   if(!cachedLibrary&&!immediateReader)$('#main').innerHTML = '<div class="page-loading" role="status"><span></span>正在把内容放到书桌上…</div>';
   try {
     const [view,id] = state.route.split('/');
-    const page = cachedLibrary?null:await ({ today:todayPage, capture:capturePage, feed:()=>import('./reading-feed.mjs').then(module=>module.readingFeedPage(api,refreshBoot,()=>state.boot)), library:library.page, read:()=>readPage(id), edit:()=>editPage(id), study:()=>study.page(id), topics:topicsPage, search:search.page, output:outputPage, settings:settingsPage, jobs:parity.jobs, relations:parity.relations, history:parity.history, manage:()=>management.page(id), focus:focus.page }[view] || todayPage)();
+    const page = cachedLibrary?null:await ({
+      discover:()=>journey.discover(), feed:()=>journey.feed(), story:()=>journey.story(id),
+      learn:()=>journey.learn(), mine:()=>journey.mine(id), work:()=>journey.work(id),
+      today:todayPage, capture:capturePage, library:library.page, read:()=>readPage(id), edit:()=>editPage(id), study:()=>study.page(id), topics:topicsPage, search:search.page, output:outputPage, settings:settingsPage, jobs:parity.jobs, relations:parity.relations, history:parity.history, manage:()=>management.page(id), focus:focus.page }[view] || todayPage)();
     if (sequence !== state.sequence) {ghost?.remove();main.style.opacity='';return false;}
     if(cachedLibrary)main.replaceChildren(...cachedLibrary);
     else{main.innerHTML=page.html;page.bind?.();}
@@ -428,7 +435,6 @@ async function actions(control) {
   if(action==='theme'||action==='set-light'||action==='set-dark') {
     window.setWebTheme(action==='theme'?!window.getWebTheme():action==='set-dark');return;
   }
-  if(action==='menu') {const open=document.documentElement.classList.toggle('nav-open');$('#mobile-menu').setAttribute('aria-expanded',String(open));return;}
   if(action==='reload') {if(state.dirty&&!await confirm('刷新前放弃输入？','当前输入还没有保存。','放弃并刷新'))return;state.dirty=false;await refreshBoot();return go(state.route,{replace:true});}
   if(action==='generate') {state.boot.today=await api.post('/api/today/generate');return go('today',{replace:true});}
   if(action==='start-plan') {const plan=pendingPlan(state.boot.today).items.find(item=>item.id===id);if(plan)return study.start(plan.noteId,plan.id);return;}
@@ -509,17 +515,17 @@ document.addEventListener('keydown',event=>{
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){event.preventDefault();go('search');}
   if(event.key==='Escape'&&!document.querySelector('dialog[open]')){
-    if(document.documentElement.classList.contains('nav-open')){document.documentElement.classList.remove('nav-open');$('#mobile-menu').focus();}
-    else if(state.route.startsWith('read/'))go(state.readerReturn);
+    if(state.route.startsWith('read/'))go(state.readerReturn);
   }
 });
-$('#nav-shade').onclick=()=>document.documentElement.classList.remove('nav-open');
+mountShell(onboarding.welcome);
 window.addEventListener('beforeunload',event=>{if(state.dirty||$$('dialog').some(dialog=>dialog.hasUnsavedInput?.())){event.preventDefault();event.returnValue='unsaved';}});
 // Back/forward also emits hashchange; a second popstate handler would ask twice before go resolves.
-window.addEventListener('hashchange',async()=>{const target=location.hash.slice(1)||'today';if(target!==state.route){if(await go(target,{replace:true})===false)history.replaceState(null,'',`#${state.route}`);}});
-try { await onboarding.initialize();await refreshBoot();await go(location.hash.slice(1)||'today',{replace:true});
+window.addEventListener('hashchange',async()=>{const target=location.hash.slice(1)||'discover';if(target!==state.route){if(await go(target,{replace:true})===false)history.replaceState(null,'',`#${state.route}`);}});
+try { await onboarding.initialize();await refreshBoot();await go(location.hash.slice(1)||'discover',{replace:true});
   const startOpen = new URLSearchParams(location.search).get('chat') === '1';
-  if (!startOpen || onboarding.active) await onboarding.ready();
+  if (onboarding.active) await onboarding.ready();
+  else if (!startOpen && new URLSearchParams(location.search).get('onboarding')==='start') onboarding.welcome();
   mountQuickChat({ api, go, startOpen, getSpace:()=>state.boot?.space, getAI:()=>state.boot?.settings?.ai, inGuide:()=>onboarding.active });
 }
 catch(error){$('#main').innerHTML=empty('暂时连接不上知识空间',error.message,btn('重新连接','reload','primary'));}

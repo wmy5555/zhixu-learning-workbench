@@ -1,3 +1,4 @@
+import { channel } from './navigation.mjs';
 import { escape as e } from './markdown.mjs';
 import { empty, notify } from './ui.mjs';
 import { article } from './feed-article.mjs';
@@ -95,7 +96,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   }
 
   function controls() {
-    const button = host.querySelector('.page-heading button');
+    const button = host.querySelector('[data-feed="refresh"]');
     const refreshing = included().some(key => updating.has(key) && !updating.get(key).more);
     button.disabled = pending();
     button.setAttribute('aria-busy', String(refreshing));
@@ -321,7 +322,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
     restore();
     return {
       html:`<section class="reading-feed">
-        <header class="page-heading"><div><h1>关注动态</h1></div>
+        <header class="page-heading"><div class="zx-chapters zx-feed-channels"><h1 class="visually-hidden">动态</h1>${channel(true)}</div>
           <button type="button" data-feed="refresh" class="primary">${updateLabel()}</button></header>
         <div class="feed-toolbar"><div class="segmented" role="group" aria-label="动态来源">
           ${Object.entries(labels).map(([key,label]) => `<button type="button" data-feed="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}

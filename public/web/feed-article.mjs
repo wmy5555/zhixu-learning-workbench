@@ -38,10 +38,11 @@ function actions(item, pending, metrics = '') {
   const { savedId, url } = item;
   const save = savedId ? link('已存入 · 阅读 ↗', 'read/' + savedId, 'text-button feed-saved')
     : `<button type="button" class="text-button feed-save" data-feed="save" ${pending ? 'disabled' : ''}>${icon('plus')} ${pending === 'save' ? '正在保存…' : '存入知序'}</button>`;
+  const think = item.body || (item.source!=='x' && item.title) ? link('想一想','story/post-'+item.id,'text-button feed-think') : '';
   const hide = `<button type="button" class="text-button" data-feed="hide" title="仅在知序隐藏这条动态" ${pending ? 'disabled' : ''}>不感兴趣</button>`;
   return item.source === 'x'
-    ? `<footer>${metrics}<div class="feed-local">${save}${hide}</div></footer>`
-    : `<footer>${original(url, '打开原文 ↗')}${save}${hide}</footer>`;
+    ? `<footer>${metrics}<div class="feed-local">${save}${think}${hide}</div></footer>`
+    : `<footer>${original(url, '打开原文 ↗')}${save}${think}${hide}</footer>`;
 }
 
 function news(item, expanded) {

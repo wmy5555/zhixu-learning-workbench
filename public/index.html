@@ -15,16 +15,33 @@
   <link rel="stylesheet" href="/web/controls.css">
   <link rel="stylesheet" href="/web/onboarding.css">
   <link rel="stylesheet" href="/web/quick-chat.css">
+  <link rel="stylesheet" href="/web/journey.css">
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
-  <aside id="sidebar" class="sidebar" aria-label="主要导航"></aside>
-  <button id="nav-shade" tabindex="-1" aria-label="关闭导航"></button>
   <div class="workspace">
-    <header class="topbar">
-      <div class="breadcrumb"><button id="mobile-menu" class="icon-button mobile-only" data-action="menu" aria-label="打开导航" aria-expanded="false">☰</button><span>我的空间</span><span aria-hidden="true">/</span><strong id="page-name">今日</strong></div>
-      <div class="top-actions"><button class="text-button" data-action="navigate" data-route="jobs">处理动态</button><button class="icon-button" id="theme" data-action="theme" aria-label="切换明暗模式"></button></div>
+    <header class="topbar zx-top">
+      <a id="brand" href="#discover" aria-label="知序首页">知序</a>
+      <nav id="sidebar" aria-label="主要导航"></nav>
+      <div class="top-actions">
+        <button id="tool-search" class="icon-button" data-action="navigate" data-route="search" title="检索与发现 (Ctrl K)" aria-label="检索与发现"></button>
+        <button id="tool-add" class="icon-button" data-action="navigate" data-route="capture" title="收集新内容" aria-label="收集新内容"></button>
+        <span id="ask-slot"></span>
+        <details id="account-menu">
+          <summary title="我的设置" aria-label="我的设置">知</summary>
+          <div class="account-panel">
+            <button data-route="settings" data-action="navigate">系统设置</button>
+            <button data-route="jobs" data-action="navigate">任务记录</button>
+            <button id="theme" data-action="theme"><span>切换明暗</span></button>
+            <hr>
+            <button type="button" id="guide-open">实操引导</button>
+            <a href="/guide.html" target="_blank" rel="noopener">使用指南 ↗</a>
+          </div>
+        </details>
+      </div>
     </header>
+    <span id="page-name" class="visually-hidden" aria-live="polite"></span>
+    <nav id="subnav" aria-label="当前栏目" hidden></nav>
     <main id="main" tabindex="-1"><div class="page-loading" role="status"><span></span>正在打开你的知识空间…</div></main>
   </div>
   <div id="toast" role="status" aria-live="polite" hidden></div>

@@ -19,7 +19,7 @@ async function mount(t, data, request) {
     isConnected:true,
     get innerHTML(){ return status.innerHTML + list.innerHTML + tail.innerHTML; },
     querySelector(selector) {
-      return ({'.page-heading button':header, '.feed-status':status, '.feed-list':list, '.feed-tail':tail, '.feed-note':note})[selector];
+      return ({'[data-feed="refresh"]':header, '.feed-status':status, '.feed-list':list, '.feed-tail':tail, '.feed-note':note})[selector];
     },
     querySelectorAll(selector) {
       if (selector !== 'article[data-id]') return [];
