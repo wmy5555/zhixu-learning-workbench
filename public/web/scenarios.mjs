@@ -1,3 +1,6 @@
+import { coverHeadline } from './cover-headline.mjs';
+import { codePointPrefix } from './markdown.mjs';
+
 // Illustrations are keyed by the scenario, independent of ranking.
 const seeds = [
   {key:'handover',kicker:'岗位探索', title:'如果有人接手知序，哪件事你舍不得交出去？',
@@ -173,33 +176,49 @@ const angles = {
     ],twists:['他照抄了例子，换个场景却不知道怎么做。','他问，怎么才能事先察觉这个条件？','他没有你手头的材料，只能用手机。'],
   }
 };
-const clean = (text,n) => Array.from(String(text||'').replace(/\s+/g,' ').trim()).slice(0,n).join('');
+const clean = (text,n) => codePointPrefix(String(text||'').replace(/\s+/g,' ').trim(),n);
 // Local prompts use the user's chosen source or the already fetched excerpt. The imagined
 // situation is displayed separately, so a hypothetical outcome never becomes a quotation.
 export function sourceTopic(item, own=false) {
   if(!own && item.source==='x' && !item.body?.trim())return null;
   const sourceId=String(item.id);
-  const source=clean([item.source==='x'?'':item.title,item.body||item.reason||item.summary].filter((s,i,a)=>s&&a.indexOf(s)===i).join(' · '),1500);
+  const parts = !own && item.source==='aihot' ? [item.title,item.summary,item.body||(!item.summary&&item.reason)] :
+    [item.source==='x'?'':item.title,item.body||item.reason||item.summary];
+  const source=clean(parts.filter((s,i,a)=>s&&a.indexOf(s)===i).join(' · '),1500);
   const key=(own?'note-':'post-')+sourceId;
   if(!source || !/^[a-zA-Z0-9_-]{1,160}$/.test(key))return null;
-  const metric=source.match(/(?:\d+(?:[.,]\d+)*|[一二两三四五六七八九十百千万]+)\s*(?:%|％|倍|亿|万|毫秒|分钟|小时|秒|[mkb]\b)/i)?.[0];
-  const tool=source.match(/(?:[A-Z][a-zA-Z0-9.-]{1,16}\s*)?(?:智能体|助手|编程工具|搜索引擎|翻译工具|视频模型)|(?:ChatGPT|GPT|Claude|Gemini|DeepSeek|Codex|Qwen|Grok|GLM|Cursor|Copilot|Kimi|Agent)(?:[- ][\d.]+)?/i)?.[0];
-  const work=source.match(/周报|月报|会议纪要|简报|进度表|待办清单/)?.[0];
-  const angle=own?'note':/岗位|招聘|入职|求职|转行|投简历|hiring\b|job offer/i.test(source)?'job':
-    work?'handoff':metric||/评测|榜单|benchmark/i.test(source)?'data':
-    tool||/模型|工具|开源|demo|open.source|\bAI\b/i.test(source)?'tools':'choice';
+  const coverLine=own?'':coverHeadline(item,source);
+  // Keep file versions, parameter counts and link paths out of the exercise.
+  const evidence=source.replace(/(?:https?:\/\/|www\.)\S+|[a-z0-9._-]{19,}/giu,' ');
+  const quantity=evidence.match(/(?:\d+(?:[.,]\d+)*|[一二两三四五六七八九十百千万]+)\s*(?:%|％|倍|亿|万|毫秒|分钟|小时|秒)/u)?.[0];
+  const metric=quantity?.length<=12 && !/\d{7}/u.test(quantity)?quantity:'';
+  const product=evidence.match(/(?:[A-Z][a-zA-Z0-9.-]{1,16}\s*)?(?:智能体|助手|编程工具|搜索引擎|翻译工具|视频模型)|\b(?:ChatGPT|GPT|Claude|Gemini|DeepSeek|Codex|Qwen|Grok|GLM|Cursor|Copilot|Kimi|Agent)(?:[- ]\d{1,2}(?:\.\d{1,2})?)?\b/i)?.[0];
+  const tool=product?.length<=16 && !/\d{7}/u.test(product)?product:'';
+  const work=evidence.match(/周报|月报|会议纪要|简报|进度表|待办清单/)?.[0]||(/行动清单/.test(coverLine)?'行动清单':'');
+  const cues=coverLine+' '+evidence;
+  const job=/岗位|招聘|入职|求职|转行|投简历|开发岗|设计岗|产品岗|hiring\b|job offer|cover letter/i.test(cues);
+  const terms=/账单|计费|报价|免费|低价|商用|授权条件|受邀|门槛/.test(coverLine);
+  const timing=/返工|看演示时|完整回答|等待时间|用时/.test(coverLine);
+  const angle=own?'note':job?'job':work?'handoff':
+    metric||terms||timing||/评测|榜单|benchmark/i.test(cues)?'data':
+    tool||/模型|工具|开源|录音|语音|字幕|备份|翻译|表格|demo|open.source|\bAI\b/i.test(cues)?'tools':'choice';
   const a=angles[angle];
-  const subject=clean(item.title||item.body,34).replace(/[。！？?！…]+$/,'');
+  const subject=own?clean(item.title||item.body,34).replace(/[。！？?！…]+$/,''):'';
   const who=clean(item.displayName||item.author,22);
   const title=({
     note:'读完《'+subject+'》，换个例子怎么讲？',
     handoff:'一份'+work+'写完，谁真的用得上？',
     job:'如果不看岗位名，这份活你会接吗？',
-    data:metric?'「'+metric+'」这个数字，少了什么就不能信？':a.title,
-    tools:tool?'把活交给'+tool+'之前，你会先试哪一步？':'敢把今天的活交给它吗？先试一件事',
-    choice:who?'转述给朋友时，你会在「'+who+'」的说法后面加哪句提醒？':a.title,
+    data:terms?'把自己代入，哪些条件会改变结论？':
+      timing?'如果由你计时，从哪一步算到哪一步？':
+      metric?'「'+metric+'」这个数字，少了什么就不能信？':a.title,
+    tools:tool?'把活交给'+tool+'之前，你会先试哪一步？':
+      /备份/.test(coverLine)?'怎样验证这份备份真的能用？':
+      /录音|翻译|表格|字幕/.test(coverLine)?'你会拿什么真实样本来试？':'敢把今天的活交给它吗？先试一件事',
+    choice:who&&!/[a-z0-9_]{14}/iu.test(who)?'转述给朋友时，你会在「'+who+'」的说法后面加哪句提醒？':a.title,
   })[angle];
   return {...a,key,angle,origin:own?'note':item.source,sourceId,source,url:own?'':String(item.url||item.sourceUrl||'').slice(0,2048),
+    coverLine,byline:own||/[a-z0-9._-]{18,}/iu.test(who)?'':who,
     title,question:a.ask};
 }
 

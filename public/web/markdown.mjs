@@ -1,6 +1,14 @@
 import { eachLiteral, literalState, interpolateLiteral } from './exported-content.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
+// Fast path for Chinese and Latin text. Only inspect up to two UTF-16
+// units per requested character, even for a long article with emoji.
+export function codePointPrefix(text,limit) {
+  if (text.length <= limit) return text;
+  const head = text.slice(0,limit);
+  if (!/[\ud800-\udbff]/.test(head)) return head;
+  return Array.from(text.slice(0,limit*2)).slice(0,limit).join('');
+}
 export function safeLink(value) {
   try {
     const url = new URL(value);

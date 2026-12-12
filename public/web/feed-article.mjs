@@ -1,5 +1,7 @@
-import { escape as e, safeLink } from './markdown.mjs';
+import { escape as e, safeLink, codePointPrefix } from './markdown.mjs';
 import { icon, routeButton as link } from './ui.mjs';
+
+export const excerptLength = { aihot:320, x:420 };
 
 const types = new Map(Object.entries({
   'ai-models':'模型', 'ai-products':'产品', industry:'行业', paper:'论文', tip:'教程', opinion:'观点'
@@ -27,9 +29,9 @@ function related(match) {
 
 function paragraph(text, expanded, css, limit) {
   if (!text) return '';
-  const chars = Array.from(text);
-  const long = chars.length > limit;
-  const excerpt = !expanded && long ? chars.slice(0,limit).join('') + '…' : text;
+  const sample = codePointPrefix(text,limit);
+  const long = text.length > sample.length;
+  const excerpt = !expanded && long ? sample + '…' : text;
   return `<p dir="auto" class="${css}">${e(excerpt)}</p>` + (long ?
     `<button type="button" class="feed-expand" data-feed="expand" aria-expanded="${expanded}">${expanded ? '收起' : '展开'}</button>` : '');
 }
@@ -53,7 +55,7 @@ function news(item, expanded) {
   const summary = body?.trim() === title ? '' : body;
   return `<header>${name}${original(sourceUrl,'AIHOT','feed-via') || 'AIHOT'}${badge ? '<span class="feed-category">'+badge+'</span>' : ''}${number}</header>
     <h3>${original(item.url,e(title)) || e(title)}</h3>
-    ${paragraph(summary,expanded,'feed-body',320)}
+    ${paragraph(summary,expanded,'feed-body',excerptLength.aihot)}
     ${reason && reason !== body && reason !== title ? '<p class="feed-reason"><b>推荐理由</b>'+e(reason)+'</p>' : ''}`;
 }
 
@@ -123,7 +125,7 @@ function post(item, expanded, pending, match) {
   const open = original(url,'<span>X 原帖 ↗</span>','feed-original');
   return `${repost}<div class="feed-avatar" aria-hidden="true">${initial}${picture}</div>
     <div class="feed-copy"><header>${identity(displayName,author,item.verified)}${postTime(item.publishedAt)}${open}</header>
-    ${paragraph(body || (!attachment && !quoted ? title : ''),expanded,'feed-post',420)}
+    ${paragraph(body || (!attachment && !quoted ? title : ''),expanded,'feed-post',excerptLength.x)}
     ${quoted}${attachment}${related(match)}${actions(item,pending,postStats(item))}</div>`;
 }
 
