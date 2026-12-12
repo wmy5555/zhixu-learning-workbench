@@ -10,7 +10,7 @@ const run = promisify(execFile);
 const home = 'https://x.com/home';
 const following = /^(正在关注|關注中|关注中|跟隨中|Following|フォロー中)$/i;
 const recommended = /^(为你推荐|為你推薦|For you|おすすめ)$/i;
-const unavailable = '请在指定的 Chrome 中登录 X，确认“正在关注”能显示帖子，再试一次。';
+const unavailable = '请在指定的 Chrome 中登录 X，确认“为你推荐”能显示帖子，再试一次。';
 
 // Only a browser chosen locally by the user. Neither the executable nor the
 // browser, address, selectors or session name can be supplied by the web client.
@@ -52,11 +52,33 @@ function currentTab() {
   };
 }
 
-function visiblePosts() {
+// Apply the same allowlist in the tab and at the reader boundary. Do not
+// return blob URLs, query signatures, credentials, playlists or tracking data.
+export function mediaUrl(value, video = false) {
+  if (typeof value !== 'string' || !value.startsWith('https://') || value.length > 1024) return '';
+  let url;
+  try { url = new URL(value); } catch { return ''; }
+  if (url.username || url.password || url.port || url.hash) return '';
+  if (video) {
+    if (url.hostname !== 'video.twimg.com' ||
+        !/^\/(?:ext_tw_video|amplify_video|tweet_video)\/(?:[\w-]+\/)*[\w-]+\.mp4$/i.test(url.pathname)) return '';
+  } else if (url.hostname !== 'pbs.twimg.com' ||
+      !/^\/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb|video_thumb)\/(?:[\w-]+\/)*[\w-]+(?:\.(?:jpe?g|png|webp|gif))?$/i.test(url.pathname)) return '';
+  for (const [key, val] of url.searchParams) {
+    if (video && key === 'tag' && /^\d{1,6}$/.test(val)) continue;
+    if (!video && key === 'format' && /^(?:jpe?g|png|webp|gif)$/.test(val)) continue;
+    if (!video && key === 'name' && /^(?:orig|small|medium|large|thumb|\d{1,4}x\d{1,4})$/.test(val)) continue;
+    return '';
+  }
+  return url.href;
+}
+
+function visiblePosts(mediaUrl) {
   const rows = [];
   for (const post of document.querySelectorAll('main article[data-testid="tweet"]')) {
-    if (!post.getClientRects().length || post.closest('[data-testid="placementTracking"]') ||
-        post.querySelector('[data-testid="socialContext"]')) continue;
+    if (!post.getClientRects().length || post.closest('[data-testid="placementTracking"]')) continue;
+    const social = post.querySelector('[data-testid="socialContext"]')?.innerText?.trim() || '';
+    if (social && !/转帖|转推|轉發|轉貼|轉推|reposted|retweeted|リポスト/i.test(social)) continue;
     const own = selector => [...post.querySelectorAll(selector)].find(el =>
       !el.closest('[data-testid="nestedQuotePreview"],[role="link"]'));
     const stamp = [...post.querySelectorAll('time')].find(el => !el.closest('[data-testid="nestedQuotePreview"]'));
@@ -65,16 +87,34 @@ function visiblePosts() {
     if (!link || !name) continue;
     const body = own('[data-testid="tweetText"]');
     const quote = post.querySelector('[data-testid="nestedQuotePreview"],[role="link"] [data-testid="tweetText"]');
-    // Photos can live inside links, including on posts with no text.
-    const mediaKind = quote ? 'quote' : post.querySelector('[data-testid="videoPlayer"]') ? 'video' :
-      post.querySelector('[data-testid="tweetPhoto"]') ? 'image' : '';
+    const media = [];
+    for (const el of post.querySelectorAll('video, [data-testid="tweetPhoto"] img, [data-testid="videoPlayer"] img, [data-testid="videoComponent"] img')) {
+      if (!el.getClientRects().length || el.closest('[aria-hidden="true"]')) continue;
+      const player = el.tagName === 'VIDEO';
+      const src = mediaUrl(el.currentSrc || el.src, player);
+      const isVideo = player || src.includes('_thumb/');
+      const poster = player ? mediaUrl(el.poster) : isVideo ? src : '';
+      if (!player && !src) continue;
+      const dup = media.find(m => poster ? m.poster === poster : src && m.url === src);
+      if (dup) {
+        if (player && src) dup.url = src;
+        continue;
+      }
+      media.push({
+        type: isVideo ? 'video' : 'image', url: isVideo && !player ? '' : src, poster,
+        alt: (el.alt || el.getAttribute('aria-label') || '').slice(0, 500),
+      });
+      if (media.length === 4) break;
+    }
+    const mediaKind = quote ? 'quote' : media.some(m => m.type === 'video') || post.querySelector('[data-testid="videoPlayer"]') ? 'video' :
+      media.length || post.querySelector('[data-testid="tweetPhoto"]') ? 'image' : '';
     if (!body && !mediaKind) continue;
     const count = selector => own(selector)?.innerText?.trim().slice(0, 20) || '';
     rows.push({
       url: link.href, publishedAt: stamp.dateTime,
       displayName: name.querySelector('[dir="ltr"],[dir="auto"]')?.innerText?.trim().slice(0, 100),
       body: body?.innerText?.trim().slice(0, 6000) || '', mediaKind,
-      quoteText: quote?.innerText?.trim().slice(0, 1500) || '',
+      quoteText: quote?.innerText?.trim().slice(0, 1500) || '', media, repostedBy: social.slice(0, 160),
       replyCount: count('[data-testid="reply"]'), repostCount: count('[data-testid="retweet"],[data-testid="unretweet"]'),
       likeCount: count('[data-testid="like"],[data-testid="unlike"]'),
     });
@@ -84,8 +124,8 @@ function visiblePosts() {
 
 const shortText = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 
-export function parseFollowing(view) {
-  if (!following.test(view?.tab) || !Array.isArray(view.rows)) fail(unavailable, 'X_TAB');
+export function parseRecommendations(view) {
+  if (!recommended.test(view?.tab) || !Array.isArray(view.rows)) fail(unavailable, 'X_TAB');
   const items = new Map();
   for (const row of view.rows) {
     const match = /^https:\/\/x\.com\/([a-zA-Z0-9_]{1,15})\/status\/(\d{1,22})$/.exec(row?.url);
@@ -93,11 +133,20 @@ export function parseFollowing(view) {
     const [, name, id] = match;
     const body = shortText(row.body, 6000);
     const chars = Array.from(body.replace(/\s+/g, ' '));
-    const mediaKind = ['image', 'video', 'quote'].includes(row.mediaKind) ? row.mediaKind : '';
+    const media = [];
+    for (const entry of Array.isArray(row.media) ? row.media.slice(0, 4) : []) {
+      const type = entry?.type;
+      if (type !== 'image' && type !== 'video') continue;
+      const url = mediaUrl(entry.url, type === 'video');
+      const poster = type === 'video' ? mediaUrl(entry.poster) : '';
+      if (type === 'image' && !url) continue;
+      media.push({ type, url, poster, alt: shortText(entry.alt, 500) });
+    }
+    const mediaKind = ['image', 'video', 'quote'].includes(row.mediaKind) ? row.mediaKind : media[0]?.type || '';
     items.set(id, {
       id, url: row.url, author: '@' + name, publishedAt: new Date(row.publishedAt).toISOString(),
       title: chars.length ? chars.slice(0, 66).join('') + (chars.length > 66 ? '…' : '') : '媒体帖',
-      body, displayName: shortText(row.displayName, 100), mediaKind,
+      body, displayName: shortText(row.displayName, 100), mediaKind, media, repostedBy: shortText(row.repostedBy, 160),
       quoteText: mediaKind === 'quote' ? shortText(row.quoteText, 1500) : '',
       replyCount: shortText(row.replyCount, 20), repostCount: shortText(row.repostCount, 20), likeCount: shortText(row.likeCount, 20),
     });
@@ -131,17 +180,17 @@ function chooseTab(pattern) {
 
 const selection = '(' + currentTab + ')()';
 const choose = pattern => '(' + chooseTab + ')(' + pattern + ')';
-const ready = String(following) + '.test(' + selection + '?.tab) && !!document.querySelector(\'main article[data-testid="tweet"] time\')';
+const ready = String(recommended) + '.test(' + selection + '?.tab) && !!document.querySelector(\'main article[data-testid="tweet"] time\')';
 
 // Scripts contain only constants, never browser-provided IDs or request values.
 const screen = advance => '(async () => {' +
-  'const before = ' + selection + '; if (!' + following + '.test(before?.tab)) return before;' +
+  'const before = ' + selection + '; if (!' + recommended + '.test(before?.tab)) return before;' +
   'const moved = ' + (advance ? 'await (' + morePosts + ')()' : 'true') + ';' +
-  'const after = ' + selection + '; if (!' + following + '.test(after?.tab)) return after;' +
-  'return {...after, moved, rows: (' + visiblePosts + ')()}; })()';
+  'const after = ' + selection + '; if (!' + recommended + '.test(after?.tab)) return after;' +
+  'return {...after, moved, rows: (' + visiblePosts + ')(' + mediaUrl + ')}; })()';
 
 function invalidCursor() {
-  fail('未能在 X 关注时间线中找到上次的位置，请刷新后重试。', 'X_CURSOR', 409);
+  fail('X 推荐内容已经变化，请刷新后重试。', 'X_CURSOR', 409);
 }
 function account(view) {
   if (!/^\/[A-Za-z0-9_]{1,15}$/.test(view?.profile)) fail(unavailable, 'X_ACCOUNT');
@@ -164,10 +213,10 @@ async function start(session, expected) {
   await command('wait', 'main [role="tab"][aria-selected="true"]');
   const selected = await evaluate(command, selection);
   session.owner = checkAccount(selected, expected);
-  if (!following.test(selected.tab)) {
-    if (!recommended.test(selected.tab)) fail(unavailable, 'X_TAB');
+  if (!recommended.test(selected.tab)) {
+    if (!following.test(selected.tab)) fail(unavailable, 'X_TAB');
     session.changed = true;
-    await evaluate(command, choose(following));
+    await evaluate(command, choose(recommended));
   }
   await command('wait', '--fn', ready);
 }
@@ -175,7 +224,7 @@ async function release({ command, changed, owner }) {
   try {
     if (changed) {
       const view = await evaluate(command, selection);
-      if (following.test(view.tab) && account(view) === owner) await evaluate(command, choose(recommended));
+      if (recommended.test(view.tab) && account(view) === owner) await evaluate(command, choose(following));
     }
   } finally {
     await command('done');
@@ -183,39 +232,38 @@ async function release({ command, changed, owner }) {
 }
 
 const pageSize = 10;
-const cursorPattern = /^x1\.([0-9a-f]{16})\.(\d{1,22})$/;
+const cursorPattern = /^x2\.([0-9a-f]{16})\.(\d{1,22}(?:,\d{1,22}){0,29})$/;
 
-// A cursor names the last returned post, not a URL or an X API token. On a
-// fresh tab we must find that exact post before returning anything older.
-async function nextPage(session, anchor) {
-  const { command, seen, buffer } = session;
+// For You can reshuffle on a new tab. Resume by skipping recently delivered
+// posts rather than depending on one exact anchor still being in the feed.
+async function nextPage(session) {
+  const { command, seen, buffer, recent } = session;
   const deadline = Date.now() + 20_000;
   let end = false;
-  const limit = anchor ? 18 : 8;
+  const limit = recent.length && !buffer.length ? 18 : 8;
   for (let i = 0; i < limit && Date.now() < deadline; i++) {
     const view = await evaluate(command, screen(i > 0));
-    if (!following.test(view.tab)) fail(unavailable, 'X_TAB');
+    if (!recommended.test(view.tab)) fail(unavailable, 'X_TAB');
     checkAccount(view, session.owner);
-    for (const item of parseFollowing(view)) {
+    for (const item of parseRecommendations(view)) {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      if (!anchor) buffer.push(item);
-      else if (item.id === anchor) anchor = '';
+      buffer.push(item);
     }
     if (!view.moved) { end = true; break; }
     if (buffer.length > pageSize) break;
   }
-  if (anchor) invalidCursor();
   if (!buffer.length && (!end || !session.cursor)) {
-    fail('本轮未读到新的关注帖子，已保留原有内容。请稍后刷新。', 'X_EMPTY');
+    fail('本轮未读到新的推荐帖子，已保留原有内容。请稍后刷新。', 'X_EMPTY');
   }
   const items = buffer.splice(0, pageSize);
-  const nextCursor = end && !buffer.length ? '' : 'x1.' + session.owner + '.' + items.at(-1).id;
+  session.recent = [...recent, ...items.map(item => item.id)].slice(-30);
+  const nextCursor = end && !buffer.length ? '' : 'x2.' + session.owner + '.' + session.recent.join(',');
   session.cursor = nextCursor;
   return { items, nextCursor };
 }
 
-export function createFollowingReader({ openSession = createSession, idleMs = 18_000 } = {}) {
+export function createRecommendationsReader({ openSession = createSession, idleMs = 18_000 } = {}) {
   let current, owner, timer, closing;
   function close() {
     clearTimeout(timer);
@@ -233,14 +281,13 @@ export function createFollowingReader({ openSession = createSession, idleMs = 18
     if (closing) await closing;
     if (current && (!cursor || current.cursor !== cursor)) await close();
     try {
-      let anchor = '';
       if (!current) {
-        current = { command: await openSession(), seen: new Set(), buffer: [], cursor };
+        const recent = match?.[2].split(',') || [];
+        current = { command: await openSession(), seen: new Set(recent), recent, buffer: [], cursor };
         await start(current, owner || match?.[1]);
         owner = current.owner;
-        anchor = match?.[2] || '';
       }
-      const result = await nextPage(current, anchor);
+      const result = await nextPage(current);
       if (result.nextCursor) {
         timer = setTimeout(() => close()?.catch(() => console.error('X 后台标签页清理失败。')), idleMs);
         timer.unref();

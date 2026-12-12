@@ -1,4 +1,5 @@
 import { hasUnknownClassification, unknownClassificationFields, isClassificationValue, learningStages as stages, learningDepths as depths } from '../public/note-classification.mjs';
+import { createQuickChat } from './quick-chat.mjs';
 import { discoveryFindings, discoveryMarkdown } from './discovery-guidance.mjs';
 import { importedContext, readImportedView } from './chatgpt-structure.mjs';
 import { makeLearningPractice, learningSourceIds } from './learning-guidance.mjs';
@@ -1346,7 +1347,7 @@ export function createService({ dataDir, vaultDir, aiOverride, learningClock = (
   const readFile = (id, assetId) => sourceFiles.read(id, assetId);
   const pendingUploads = () => sourceFiles.pending();
   return { get store(){return store;}, get processing(){return processing;}, get hasPendingOperations(){return processing||activeOperations>0||pausing;}, chatgpt, chatgptUndo, learningNow, settings, updateSettings, capabilityTests, getPrompts, updatePrompts, usage, usageReport, updateUsageSettings, callRecovery, recoverCall, ai, importItems, processNote, requestSourceStructure, editSourceStructure, listNotes, publicNote, publicNotes, publicJob, library, readPublicNote, noteEvidence, linksPreview, syncLinks, getNote, editNote, extractNote, promote, confirmClassification, confirmNote, merge, search:tracked(search), today, planAction, startStudy, session, answerStudy, hintStudy, confirmStudy, finishStudy, mistakeAction, topics, createTopic, updateTopic, topicAction, recommendations, recommendationAction, requestRelations, relationReview, relationAction, related, ask:tracked(ask), updateDraft, propose, proposalAction, queue, runJobs, pauseJobs, jobAction, tick, demo, diagnostics, backup, restore,
-    jobStatuses, rebuildLocalSearch,
+    jobStatuses, rebuildLocalSearch, quickChat: practice ? undefined : tracked(createQuickChat({ ai, settings })),
     bootstrap() {
       const config = settings(), before = store.list();
       const stats = { notes: before.filter(n => !n.meta.excerptOnly).length,

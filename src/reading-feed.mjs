@@ -2,13 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fail, hash, now } from './core.mjs';
 import { atomicWrite } from './atomic-write.mjs';
+import { getFeedMedia } from './feed-media.mjs';
 import { fetchAihot } from './aihot-feed.mjs';
-import { createFollowingReader } from './x-following.mjs';
+import { createRecommendationsReader } from './x-recommendations.mjs';
 
 const sourceNames = ['aihot', 'x'];
 const time = item => Date.parse(item.discoveredAt || item.publishedAt) || 0;
 const recentFirst = (a, b) => time(b) - time(a);
 const recentCache = 100;
+const filename = source => source === 'x' ? 'x-recommended.json' : 'aihot.json';
 
 // Only the cache knows the upstream cursor. An older page or another browser
 // cannot turn a continuation into an arbitrary request.
@@ -22,7 +24,14 @@ function expired() {
 }
 
 function readChannel(file) {
-  if (!fs.existsSync(file)) return { lastSuccessAt: '', items: [], hidden: [] };
+  if (!fs.existsSync(file)) {
+    // A different timeline must never inherit posts or pagination positions.
+    // Keep only explicit dismissals so a previously hidden post stays hidden.
+    const prior = path.join(path.dirname(file),'x.json');
+    const hidden = path.basename(file) === 'x-recommended.json' && fs.existsSync(prior)
+      ? readChannel(prior).hidden : [];
+    return { lastSuccessAt:'', items:[], hidden };
+  }
   const channel = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!Array.isArray(channel.items) || !Array.isArray(channel.hidden)) fail('动态缓存格式异常，请检查本机文件。', 'FEED_CACHE');
   return channel;
@@ -33,7 +42,7 @@ function publicError(error, source) {
   return source === 'x' ? '暂时无法读取 X 动态，请稍后再试。' : '暂时无法读取 AIHOT，请稍后再试。';
 }
 
-export function createReadingFeed({ dataDir, service, providers = { aihot:fetchAihot, x:createFollowingReader() } }) {
+export function createReadingFeed({ dataDir, service, providers = { aihot:fetchAihot, x:createRecommendationsReader() } }) {
   const pending = new Map();
   const errors = new Map();
   const directory = () => path.join(dataDir, 'reading-feed', hash(service.store.vaultDir));
@@ -45,7 +54,7 @@ export function createReadingFeed({ dataDir, service, providers = { aihot:fetchA
   function list() {
     const items = [], sources = {};
     for (const source of sourceNames) {
-      const file = path.join(directory(), source + '.json');
+      const file = path.join(directory(), filename(source));
       const state = readChannel(file);
       sources[source] = view(source, file, state);
       for (const item of state.items) {
@@ -53,7 +62,7 @@ export function createReadingFeed({ dataDir, service, providers = { aihot:fetchA
         items.push(item);
       }
     }
-    return { sources, items: items.sort(recentFirst) };
+    return { sources, items };
   }
 
   async function load(source, file, more, prior) {
@@ -90,7 +99,13 @@ export function createReadingFeed({ dataDir, service, providers = { aihot:fetchA
       if (!existing) added.push(entry);
       rows.set(entry.id, { ...entry, savedId: existing?.savedId });
     }
-    state.items = [...rows.values()].sort(recentFirst);
+    if (source === 'x') {
+      const latest = [...incoming.keys()].map(id => rows.get(id)).filter(Boolean);
+      const others = [...rows.values()].filter(row => !incoming.has(row.id));
+      state.items = more ? [...rows.values()] : [...latest, ...others];
+    } else {
+      state.items = [...rows.values()].sort(recentFirst);
+    }
     if (!more) {
       // Retain the active scrollback (including items that the user could
       // still save) until a new refresh starts a fresh reading session.
@@ -106,7 +121,7 @@ export function createReadingFeed({ dataDir, service, providers = { aihot:fetchA
   function change(action, id) {
     const source = typeof id === 'string' && id.split('-')[0];
     if (!sourceNames.includes(source)) fail('请选择一条动态。');
-    const file = path.join(directory(), source + '.json');
+    const file = path.join(directory(), filename(source));
     const state = readChannel(file);
     const item = state.items.find(entry => entry.id === id);
     if (!item) fail('动态已更新，请重新打开关注动态。', 'NOT_FOUND', 404);
@@ -147,7 +162,7 @@ export function createReadingFeed({ dataDir, service, providers = { aihot:fetchA
     if (action !== 'refresh' && action !== 'more') fail('动态接口不存在。', 'NOT_FOUND', 404);
     const source = body?.source;
     if (!sourceNames.includes(source)) fail('请选择 AIHOT 或 X。');
-    const file = path.join(directory(), source + '.json');
+    const file = path.join(directory(), filename(source));
     const more = action === 'more';
     const prior = readChannel(file);
     if (more && (!body.cursor || body.cursor !== position(source, prior))) expired();
@@ -160,11 +175,17 @@ export function createReadingFeed({ dataDir, service, providers = { aihot:fetchA
       pending.set(source, request);
     }
     const items = await request.result;
-    if (file !== path.join(directory(), source + '.json')) expired();
+    if (file !== path.join(directory(), filename(source))) expired();
     if (!more) return list();
     const current = readChannel(file);
     return { items, sources: { [source]:view(source, file, current) } };
   }
+  route.media = async (id, slot, kind, range) => {
+    if (!/^x-\d{1,22}$/.test(id) || !/^[0-3]$/.test(slot)) fail('媒体不存在。','NOT_FOUND',404);
+    const state = readChannel(path.join(directory(), filename('x')));
+    const post = state.items.find(item => item.id === id);
+    return getFeedMedia(post?.media?.[Number(slot)], kind, range);
+  };
   route.close = async () => {
     await Promise.allSettled([...pending.values()].map(req => req.result));
     await providers.x?.close?.();

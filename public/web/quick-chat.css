@@ -1,0 +1,176 @@
+/* Ask from the workspace or the reader without moving the current document. */
+#quick-chat-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line));
+  border-radius: 32px;
+  min-height: 44px;
+  padding: 9px 17px;
+}
+body > #quick-chat-open {
+  position: fixed;
+  z-index: 18;
+  bottom: max(19px, env(safe-area-inset-bottom));
+  right: clamp(16px, 2vw, 32px);
+  box-shadow: 0 4px 16px #0001, 0 1px 3px #0001;
+}
+body:has(> #quick-chat-open:not([hidden])) > #toast { bottom: max(75px, calc(env(safe-area-inset-bottom) + 58px)); }
+body:not(.onboard-active):has(> #quick-chat-open:not([hidden])) .workspace > main {
+  padding-bottom: calc(90px + env(safe-area-inset-bottom));
+}
+#quick-chat-open:hover { background: var(--soft); border-color: var(--accent); }
+#quick-chat-open svg, #quick-chat-heading svg { color: var(--accent); }
+#quick-chat-open.chat-busy::after {
+  content: ""; width: 6px; height: 6px; background: var(--accent); border-radius: 50%;
+}
+#quick-chat-open[hidden], .onboard-active #quick-chat-open, .nav-open #quick-chat-open,
+.onboard-active #quick-chat, #quick-chat [hidden] { display: none; }
+#quick-chat-open[aria-expanded="true"] { visibility: hidden; }
+.reader-top #quick-chat-open, .feed-toolbar #quick-chat-open { min-height: 36px; padding: 5px 11px; }
+.feed-toolbar #quick-chat-open { margin-left:auto; }
+@media (max-width:400px) {
+  .feed-toolbar #quick-chat-open { padding: 4px 10px; gap:5px; }
+  .feed-toolbar .segmented button { padding-inline:8px; }
+}
+@media (max-width:360px) {
+  .feed-toolbar #quick-chat-open svg {display:none}
+}
+#quick-chat {
+  --chat-width: min(410px, 100vw);
+  position: fixed;
+  z-index: 52;
+  inset: 0 0 0 auto;
+  width: var(--chat-width);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: -5px 0 32px #0001;
+  overflow: hidden;
+}
+#quick-chat[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+}
+#quick-chat::backdrop { background: rgba(24,20,17,.20); backdrop-filter: none; }
+#quick-chat > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(12px, env(safe-area-inset-top)) 14px 12px 22px;
+  border-bottom: 1px solid var(--line);
+}
+#quick-chat-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  font: 500 20px/1.5 var(--font-editorial);
+}
+#quick-chat-clear { font-size: 13px; }
+.quick-chat-history {
+  position: relative;
+  padding: 20px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#quick-chat-intro {
+  height: 100%;
+  display: grid;
+  gap: 16px;
+  place-content: center;
+  justify-items: center;
+  font: 500 21px/1.6 var(--font-editorial);
+}
+#quick-chat-intro svg { width: 42px; height: 42px; stroke-width: 1.15; color: var(--accent); }
+#quick-chat-log { display: grid; gap: 20px; grid-template-columns: minmax(0,1fr); font-size: 15px; line-height: 1.85; overflow-wrap: anywhere; }
+.quick-chat-user {
+  justify-self: end;
+  white-space: pre-wrap;
+  padding: 9px 15px;
+  max-width: 90%;
+  background: var(--soft);
+  border-radius: 16px 16px 4px 16px;
+}
+.quick-chat-answer :is(h1,h2,h3,h4) { font-size: 17px; margin: 1em 0 .55em; line-height: 1.7; }
+.quick-chat-answer > :first-child { margin-top: 0; }
+.quick-chat-answer p + p { margin-top: .65em; }
+.quick-chat-answer :is(ol,ul) { padding-left: 1.4em; }
+.quick-chat-answer blockquote { margin-inline: 0; border-left: 2px solid var(--line); padding-left: 12px; }
+.quick-chat-answer pre { max-width: 100%; overflow: auto; background: var(--soft); padding: 12px; border-radius: 8px; }
+.quick-chat-answer a { color: var(--accent-ink); text-underline-offset: 3px; }
+#quick-chat-progress { margin-top: 15px; color: var(--secondary); font-size: 14px; }
+#quick-chat-progress span { display: inline-block; margin-right: 9px; }
+#quick-chat form {
+  padding: 12px 17px max(18px, env(safe-area-inset-bottom));
+  max-height: 62dvh;
+  overflow: auto;
+}
+#quick-chat-config, #quick-chat-error {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--secondary);
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+#quick-chat-error { color: var(--danger); }
+#quick-chat-error a { white-space:nowrap; text-decoration:underline; }
+#quick-chat-settings { font-size: 13px; color: var(--accent-ink); }
+#quick-chat-question {
+  width: 100%;
+  min-height: 72px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  display: block;
+  resize: vertical;
+  max-height: 33dvh;
+  font: 16px/1.65 var(--font-reading);
+  color: var(--ink);
+  background: var(--soft);
+}
+.quick-chat-sendbar { display: flex; gap: 14px; align-items: center; margin-top: 12px; }
+#quick-chat-policy { text-wrap: balance; font-size: 12px; line-height: 1.65; color: var(--secondary); }
+#quick-chat-send { flex: none; margin-left: auto; padding: 9px 14px; font-size: 14px; }
+#quick-chat-send svg { width: 17px; height: 17px; }
+@media (min-width: 1280px) {
+  body:has(> #quick-chat[open]:not(:modal)) .workspace { margin-right: 410px; }
+  body:has(> #quick-chat[open]:not(:modal)) .reading-grid:not(.focus-reading *) {
+    grid-template-columns: 214px minmax(0,1fr) 226px;
+  }
+}
+@media (min-width: 1280px) and (max-width: 1520px) {
+  body:has(> #quick-chat[open]:not(:modal)) .dashboard,
+  body:has(> #quick-chat[open]:not(:modal)) .learning-workspace { grid-template-columns: minmax(0,1fr); }
+  body:has(> #quick-chat[open]:not(:modal)) .library-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 760px) {
+  .reader-top #quick-chat-open { min-width: 32px; border: 0; padding: 6px; }
+  .reader-top #quick-chat-open span { display: none; }
+  .reader-top > .actions:has(#quick-chat-open) { gap: 4px; }
+  #quick-chat form { padding-inline: 14px; }
+  .quick-chat-history { padding: 16px; }
+}
+@media (max-width: 420px) {
+  .reader-top:has(#quick-chat-open) { gap: 4px; padding-inline: 7px; }
+  #quick-chat-send { padding-inline: 12px; }
+  #quick-chat-send svg { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #quick-chat[open] { animation: quick-chat-enter .22s var(--easing); }
+  @keyframes quick-chat-enter { from { opacity:0; transform:translateX(15px); } }
+}

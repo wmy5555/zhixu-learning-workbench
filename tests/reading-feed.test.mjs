@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { createApp } from '../src/server.mjs';
+import { hash } from '../src/core.mjs';
 
 async function fixture(t, feedProviders) {
   const temp = path.resolve(import.meta.dirname, '../.tmp');
@@ -35,6 +36,7 @@ test('关注动态只允许正式会话按指定来源主动刷新，练习库�
   const { app, call, cookie } = await fixture(t, { aihot: read, x: read });
   const route = 'reading-feed/refresh';
   await call('reading-feed', undefined, 401, {});
+  assert.equal((await call('reading-feed/media/x-12/0/image', undefined, 401, {})).code, 'SESSION_REQUIRED');
   await call(route, { source: 'x' }, 401, {});
   await call(route, { source: 'aihot' }, 403, { cookie });
   for (const source of [undefined, 'constructor', ['x'], 'https://example.org/']) await call(route, { source }, 400);
@@ -51,6 +53,32 @@ test('关注动态只允许正式会话按指定来源主动刷新，练习库�
   await call(practice + '/save', { id: 'x-12' }, 404);
   assert.equal(read.mock.callCount(), 1);
   assert.equal(app.service.store.list().length, 0);
+});
+
+test('X 推荐只继承旧关注流的隐藏记录，刷新和重开保留推荐顺序', async t => {
+  const older = { ...item, id: '13', publishedAt: '2025-01-01T00:00:00Z' };
+  const newer = { ...item, id: '14' };
+  const first = [older, item, newer];
+  const read = t.mock.fn(async () => ({ items: first, nextCursor: '' }));
+  const { app, call } = await fixture(t, { x: read });
+  const { dataDir, vaultDir } = app.service.store;
+  const dir = path.join(dataDir, 'reading-feed', hash(vaultDir));
+  const old = JSON.stringify({ items: [{ ...item, id: 'x-11', source: 'x' }], hidden: ['x-12'],
+    lastSuccessAt: '2026-01-01T00:00:00Z', nextCursor: 'x1.old-position' });
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'x.json'), old);
+  const initial = await call('reading-feed');
+  assert.deepEqual(initial.items, []);
+  assert.equal(initial.sources.x.cursor, '');
+  assert.equal(initial.sources.x.lastSuccessAt, '');
+  await call('reading-feed/save', { id: 'x-11' }, 404);
+  const refresh = () => call('reading-feed/refresh', { source: 'x' });
+  assert.deepEqual((await refresh()).items.map(row => row.id), ['x-13', 'x-14']);
+  assert.deepEqual(read.mock.calls[0].arguments, ['']);
+  first.reverse();
+  await refresh();
+  assert.deepEqual((await call('reading-feed')).items.map(row => row.id), ['x-14', 'x-13']);
+  assert.equal(await readFile(path.join(dir, 'x.json'), 'utf8'), old);
 });
 
 test('两来源同号独立去重，失败保留旧内容，隐藏和人工改写跨刷新生效', async t => {

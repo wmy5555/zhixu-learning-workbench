@@ -266,7 +266,7 @@ test('concurrent source snapshots cannot undo a more recent update, hide or save
   aihot.resolve(snapshot({...news, title:'新的精选'}));
   await setImmediate();
   assert.match(root.innerHTML, /新的精选/);
-  assert.match(root.innerHTML, /X 正在关注 更新中/);
+  assert.match(root.innerHTML, /X 为你推荐 更新中/);
   await click('hide', 'x2');
   await click('save', 'x1');
   x.resolve(snapshot(news, post, other));

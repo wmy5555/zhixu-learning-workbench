@@ -4,7 +4,7 @@ import { article } from './feed-article.mjs';
 import { createConnections } from './reading-connections.mjs';
 
 const endpoint = '/api/reading-feed';
-const labels = { all:'全部', aihot:'AIHOT', x:'X 正在关注' };
+const labels = { all:'全部', aihot:'AIHOT', x:'X 为你推荐' };
 const sources = ['aihot', 'x'];
 const pageSize = 12;
 const date = new Intl.DateTimeFormat('zh-CN', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
@@ -37,6 +37,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   const updateLabel = () => filter === 'all' ? '更新全部' : filter === 'x' ? '更新 X' : '更新 AIHOT';
 
   function visible() {
+    if (filter === 'x') return data.items.filter(item => item.source === 'x');
     const sorted = data.items.filter(row => filter === 'all' || row.source === filter)
       .sort((a, b) => time(b) - time(a));
     // Keep the relevant opener within the first day, without splitting older dates.
@@ -63,7 +64,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
   function renderRows(start, end) {
     let previous = day(rows[start-1]), markup = '';
     for (const row of rows.slice(start, end)) {
-      const heading = day(row);
+      const heading = filter === 'x' ? '' : day(row);
       if (heading !== previous) markup += heading;
       markup += card(row);
       previous = heading;
@@ -208,7 +209,7 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
     // already on screen, even when the slower provider returns newer posts.
     const known = new Set(rows.map(row => row.id));
     const fresh = data.items.filter(row => included().includes(row.source) && !known.has(row.id));
-    rows.push(...fresh.sort((a,b) => time(b) - time(a)));
+    rows.push(...(filter === 'x' ? fresh : fresh.sort((a,b) => time(b) - time(a))));
     append(focused && origin === host && filter === scope && document.activeElement === document.body);
   }
 
@@ -310,19 +311,23 @@ export function createReadingFeed(api, refreshBoot, getBoot = () => ({})) {
     restore();
     return {
       html:`<section class="reading-feed">
-        <header class="page-heading"><div><div class="eyebrow">FOLLOWING</div><h1>关注动态</h1></div>
+        <header class="page-heading"><div><h1>关注动态</h1></div>
           <button type="button" data-feed="refresh" class="primary">${updateLabel()}</button></header>
         <div class="feed-toolbar"><div class="segmented" role="group" aria-label="动态来源">
           ${Object.entries(labels).map(([key,label]) => `<button type="button" data-feed="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}
         </div></div>
         <div class="feed-status" role="status">${status()}</div>
-        <p class="feed-note" ${filter === 'aihot' ? 'hidden' : ''}>X 仅读取浏览器「正在关注」中可见的帖子，跳过转帖。</p>
+        <p class="feed-note" ${filter === 'aihot' ? 'hidden' : ''}>X 来自「为你推荐」。标记不感兴趣只在知序内隐藏该条。</p>
         <div class="feed-list">${renderRows(0, shown)}</div>
         <div class="feed-tail" role="status">${tail()}</div>
       </section>`,
       bind() {
         host = document.querySelector('#main .reading-feed');
         host.onclick = click;
+        host.addEventListener?.('error', event => {
+          const slot = event.target.closest?.('.feed-asset');
+          if (slot) slot.classList.add('feed-asset-unavailable');
+        }, true);
         if (typeof IntersectionObserver !== 'undefined') {
           const tail = host.querySelector('.feed-tail');
           observer = new IntersectionObserver(entries => {

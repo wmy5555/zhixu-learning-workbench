@@ -53,6 +53,25 @@ function news(item, expanded) {
     ${reason && reason !== body && reason !== title ? '<p class="feed-reason"><b>推荐理由</b>'+e(reason)+'</p>' : ''}`;
 }
 
+function attachments(item) {
+  if (!Array.isArray(item.media) || !/^x-\d{1,22}$/.test(item.id)) return '';
+  const html = item.media.slice(0,4).map((asset,index) => {
+    const path = '/api/reading-feed/media/' + item.id + '/' + index + '/';
+    const picture = (type, alt) => `<img src="${path + type}" alt="${e(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
+    const unavailable = original(item.url, '前往 X 查看 ↗', 'feed-asset-fallback');
+    let content;
+    if (asset.type === 'image' && asset.url) {
+      content = '<a class="feed-photo" href="' + path + 'image" target="_blank" rel="noopener noreferrer">' + picture('image',asset.alt || '查看帖子图片 ' + (index+1)) + '</a>';
+    } else if (asset.type === 'video' && asset.url) {
+      content = `<video controls playsinline preload="none" aria-label="播放帖子视频" ${asset.poster ? 'poster="' + path + 'poster"' : ''} src="${path}video"></video>`;
+    } else if (asset.type === 'video' && asset.poster) {
+      content = original(item.url, picture('poster',asset.alt || '') + '<span>在 X 播放 ↗</span>', 'feed-poster');
+    }
+    return content ? '<div class="feed-asset">' + content + unavailable + '</div>' : '';
+  }).filter(Boolean);
+  return html.length ? '<div class="feed-assets media-' + html.length + '">' + html.join('') + '</div>' : '';
+}
+
 function post(item, expanded) {
   const { author, body, title, displayName, mediaKind, url, quoteText } = item;
   const name = displayName || author || 'X';
@@ -60,10 +79,12 @@ function post(item, expanded) {
   const counts = [['回复',item.replyCount],['转帖',item.repostCount],['喜欢',item.likeCount]]
     .filter(([,value])=>value).map(([label,value])=>e(value)+' '+label).join('　');
   const quoted = quoteText ? '<blockquote dir="auto">'+e(quoteText)+'</blockquote>' : '';
-  const attachment = media.has(mediaKind) && !quoted ? original(url,media.get(mediaKind)+' ↗','feed-media') : '';
+  const attachment = attachments(item) || (media.has(mediaKind) && !quoted ? original(url,media.get(mediaKind)+' ↗','feed-media') : '');
+  const repost = item.repostedBy ? '<p class="feed-repost">' + e(item.repostedBy) + '</p>' : '';
+  const posted = Number.isFinite(Date.parse(item.publishedAt)) ? '<span>' + new Date(item.publishedAt).toLocaleDateString('zh-CN',{month:'short',day:'numeric'}) + '</span>' : '';
   const initial = (author || '').match(/^@([a-z0-9_])/i)?.[1]?.toUpperCase();
   const avatar = initial ? '<span class="feed-avatar" aria-hidden="true">' + e(initial) + '</span>' : '';
-  return `<header>${avatar}<strong>${e(name)}</strong>${handle}<span class="feed-x-label">X</span></header>
+  return `${repost}<header>${avatar}<strong>${e(name)}</strong>${handle}${posted}<span class="feed-x-label">X</span></header>
     ${paragraph(body || (!attachment && !quoted ? title : ''),expanded,'feed-post',420)}
     ${quoted}${attachment}${counts ? '<p class="feed-metrics">'+counts+'</p>' : ''}`;
 }

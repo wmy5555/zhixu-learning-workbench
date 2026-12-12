@@ -24,9 +24,9 @@ const vendorAssets = Object.fromEntries([
   ['filepond-plugin-image-preview', 'filepond-plugin-image-preview.min.css'],
 ].map(([pkg, name]) => ['vendor/' + name, fileURLToPath(new URL('../node_modules/' + pkg + '/dist/' + name, import.meta.url))]));
 const safeEqual = (a, b) => typeof a === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-async function readJSON(req, maxBytes = 50 * 1024 * 1024) {
+async function readJSON(req, maxBytes = 50 * 1024 * 1024, tooLarge = '请求超过大小限制，请拆分导入。') {
   let size = 0; const chunks = [];
-  for await (const chunk of req) { size += chunk.length; if (size > maxBytes) fail('请求超过大小限制，请拆分导入。', 'TOO_LARGE', 413); chunks.push(chunk); }
+  for await (const chunk of req) { size += chunk.length; if (size > maxBytes) fail(tooLarge, 'TOO_LARGE', 413); chunks.push(chunk); }
   if (!size) return {};
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail('请求不是有效的 JSON。'); }
 }
@@ -132,6 +132,15 @@ export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR
       const cookie=(req.headers.cookie || '').split(';').map(x=>x.trim()).find(x=>x.startsWith('learning_session='))?.slice(17),session=sessions.get(cookie);
       if(!session||Date.now()-session.at>86400000)fail('会话已过期，请刷新页面。','SESSION_REQUIRED',401);
       if(!['GET','HEAD'].includes(method)&&!safeEqual(req.headers['x-csrf-token']||'',session.csrf))fail('请求缺少有效的操作凭据，请刷新页面。','CSRF_DENIED',403);
+      if (parts[1] === 'reading-feed' && parts[2] === 'media' && parts.length === 6 && method === 'GET') {
+        const media = await readingFeed.media(parts[3], parts[4], parts[5], req.headers.range);
+        res.writeHead(media.status, media.headers);
+        return res.end(media.body);
+      }
+      if (url.pathname === '/api/quick-chat' && method === 'POST') {
+        const input = await readJSON(req, 2 * 1024 * 1024, '本次对话超出请求大小限制，尚未发送给模型。请在新标签页开始对话。');
+        return json(res, 200, await mainService.quickChat(input));
+      }
       const binaryUpload = /\/uploads$/.test(url.pathname) && method === 'POST';
       const restoreRequest = parts.length === 2 && parts[1] === 'restore' || parts.length === 4 && parts[1] === 'practice' && parts[3] === 'restore';
       const body=['POST','PUT','DELETE'].includes(method) && !binaryUpload ?await readJSON(req, parts[1] === 'reading-feed' ? 1024 : restoreRequest ? BACKUP_REQUEST_MAX_BYTES : undefined):{};
