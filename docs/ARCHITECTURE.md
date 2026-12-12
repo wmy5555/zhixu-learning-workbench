@@ -7,6 +7,8 @@ flowchart LR
   Web["网页 / 帮助"] --> HTTP["server · 同源 HTTP"]
   Tools["同机与 ChatGPT 工具"] --> HTTP
   HTTP --> Service["service · 本地业务编排"]
+  HTTP --> Feed["关注动态 · 独立来源缓存"]
+  Feed --> Store
   Service --> Study["学习、主题、晋级建议"]
   Service --> Capture["收集、资料成员、导入结构"]
   Service --> AI["模型、研究、预算与账本"]
@@ -188,3 +190,12 @@ generate 返回 `{text,usage}`；embed → `{vectors}`；search → `{results:[{
 processNote 的 retryJobId 只接受当前原文版本的实际任务。明确重试才调整研究选项并将原任务排队，运行/排队中复用、完成回执重放不新建；失败的普通提交仍返回原记录。前端用轻量状态接口轮询，终态停止，只读刷新失败不会重发业务请求；普通拆解进行中收到核验意图时先显示当前任务，拆解完成后另给显式核验按钮。
 
 证据写回不再用 stage 不等于 candidate 作为人工编辑证据；仍保护正文 hash、userEdited、acceptedResearchProposal、confirmedAt 和未完成会话。自动补证据保留 stage/depth/promotionReason/promotedAt/topic/prerequisites。接受研究修订仍校验 expectedHash，保留学习选择；integrated/core 回到 learning 并清除当前确认标记，原理解留在历史，不能静默认定新材料已被理解。
+
+## 关注动态
+
+网页仅在访问「关注动态」时加载此页脚本和样式。正式库通过本机会话读取 `GET /api/reading-feed`，写入须通过同源与会话操作校验。更新只接受 `aihot` 或 `x`，不能由调用方传入网址、浏览器、命令或个人资料。练习库和外部接入工具没有该入口。首次主动更新后，再进入该页时会更新超过半小时的来源。没有常驻计时器。
+
+- [AIHOT](https://aihot.news/agent) 使用匿名只读精选，每次最多 30 条。沿用公网地址检查、固定连接、响应大小限制和条件请求，保留站内出处和原始链接。使用须符合[来源条款](https://aihot.news/terms)。
+- X 仅在 Windows 使用已安装在 `%LOCALAPPDATA%\Programs\chrome-use` 的 chrome-use。将本机选定的浏览器配置标识（UUID）单独写入 `%LOCALAPPDATA%\Zhixu\x-browser.txt`，不写登录凭据。使用已登录的浏览器和独立后台标签页，核对「正在关注」后取最多三屏、至多 20 条当前渲染的帖子，排除转帖标记、广告容器与无有效原帖链接的内容。最后关闭本次临时标签页。未配置、未登录或页面不匹配时报告缺口，不能切换至其他浏览器或「为你推荐」。只保留可见文字与原帖地址，不下载媒体，无法保证覆盖所有发帖。
+- `reading-feed` 在本机数据目录中按资料库与来源独立缓存。各保留最近 100 条和 500 个已隐藏标识，不纳入知识备份。帖子与摘要仅作为外部数据，禁止执行其中的标记或命令。用户选中保存后才创建资料，保留取得时间、来源及链接，重复点击不重写已编辑的版本。
+- 网页在本机将近期条目与关注主题及在用知识、主题包的标题或主题词做字面匹配。开头至多提升一条有依据的动态，其他按时间排列。匹配不调用模型、不生成正式关系、不代表已核验。

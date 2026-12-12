@@ -166,7 +166,7 @@ function abortable(promise, signal) {
   });
 }
 
-async function resolvePublicTarget(input, signal) {
+export async function resolvePublicTarget(input, signal) {
   let url;
   try {
     url = input instanceof URL ? new URL(input.href) : new URL(input);

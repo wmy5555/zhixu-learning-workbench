@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { createApp } from '../src/server.mjs';
+
+async function fixture(t, feedProviders) {
+  const temp = path.resolve(import.meta.dirname, '../.tmp');
+  await mkdir(temp, { recursive: true });
+  const root = await mkdtemp(path.join(temp, 'reading-feed-'));
+  const app = createApp({ dataDir: path.join(root, 'data'), vaultDir: path.join(root, 'vault'), scheduler: false, feedProviders });
+  t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }); });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const base = 'http://127.0.0.1:' + app.server.address().port + '/api/';
+  const session = await fetch(base + 'session');
+  const cookie = session.headers.get('set-cookie').split(';')[0];
+  const auth = { cookie, 'x-csrf-token': (await session.json()).csrf };
+  async function call(route, body, expected = 200, headers = auth, method = body ? 'POST' : 'GET') {
+    const response = await fetch(base + route, {
+      method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    assert.equal(response.status, expected, method + ' ' + route + ': ' + (result.error || response.status));
+    return result;
+  }
+  return { app, call, cookie };
+}
+
+const item = { id: '12', title: '合成动态', body: '原文', url: 'https://example.org/post', author: '测试作者', publishedAt: '2026-01-01T00:00:00Z' };
+
+test('关注动态只允许正式会话按指定来源主动刷新，练习库无法读取或写入', async t => {
+  const read = t.mock.fn(async () => [item]);
+  const { app, call, cookie } = await fixture(t, { aihot: read, x: read });
+  const route = 'reading-feed/refresh';
+  await call('reading-feed', undefined, 401, {});
+  await call(route, { source: 'x' }, 401, {});
+  await call(route, { source: 'aihot' }, 403, { cookie });
+  for (const source of [undefined, 'constructor', ['x'], 'https://example.org/']) await call(route, { source }, 400);
+  assert.deepEqual((await call('reading-feed')).items, []);
+  assert.equal(read.mock.callCount(), 0);
+
+  await call(route, { source: 'x' });
+  app.service.updateSettings({ ai: { enabled: true } });
+  app.onboarding.tested('model'); // Synthetic readiness so practice writes reach route selection.
+  const { practiceId } = await call('onboarding/start', {});
+  const practice = 'practice/' + practiceId + '/reading-feed';
+  await call(practice, undefined, 404);
+  await call(practice + '/refresh', { source: 'x' }, 404);
+  await call(practice + '/save', { id: 'x-12' }, 404);
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(app.service.store.list().length, 0);
+});
+
+test('两来源同号独立去重，失败保留旧内容，隐藏和人工改写跨刷新生效', async t => {
+  const sourceUrl = 'https://aihot.news/items/12';
+  let failX = false, revision = 0;
+  const { app, call } = await fixture(t, {
+    aihot: async () => [{ ...item, sourceUrl, body: '摘要 ' + (++revision) }],
+    x: async () => {
+      if (failX) throw new Error('synthetic internal details');
+      return [item, item];
+    },
+  });
+  const { store } = app.service;
+  const refresh = source => call('reading-feed/refresh', { source });
+  const save = () => call('reading-feed/save', { id: 'aihot-12' });
+  const first = await refresh('x');
+  assert.deepEqual(first.items.map(post => post.id), ['x-12']);
+  failX = true;
+  const failed = await refresh('x');
+  assert.deepEqual(failed.items, first.items);
+  assert.equal(failed.sources.x.lastSuccessAt, first.sources.x.lastSuccessAt);
+  assert.ok(failed.sources.x.error && !failed.sources.x.error.includes('internal details'));
+  const combined = await refresh('aihot');
+  assert.deepEqual(combined.items.map(post => post.id).sort(), ['aihot-12', 'x-12']);
+  assert.equal(combined.sources.aihot.error, '');
+  assert.equal(store.list().length, 0);
+
+  await call('reading-feed/hide', { id: 'x-12' });
+  failX = false;
+  const recovered = await refresh('x');
+  assert.equal(recovered.sources.x.error, '');
+  assert.deepEqual(recovered.items.map(post => post.id), ['aihot-12']);
+  const { noteId } = await save();
+  const note = store.read(noteId);
+  assert.equal(note.kind, 'source');
+  assert.equal(note.meta.privacy, 'local');
+  assert.equal(note.meta.stage, 'reference');
+  assert.ok(note.body.includes('摘要 1') && note.body.includes(item.url) && note.body.includes(sourceUrl));
+  await call('notes/' + noteId, { expectedHash: note.hash, body: '我的改写' }, 200, undefined, 'PUT');
+  const next = await refresh('aihot');
+  assert.deepEqual(next.items.map(post => [post.id, post.body, post.savedId]), [['aihot-12', '摘要 2', noteId]]);
+  assert.equal((await save()).noteId, noteId);
+  assert.equal(store.read(noteId).body, '我的改写');
+  assert.equal(store.list().length, 1);
+  assert.deepEqual(store.records('jobs'), []);
+  assert.deepEqual(store.records('calls'), []);
+});

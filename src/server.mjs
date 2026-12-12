@@ -4,6 +4,7 @@ import { createRecycleBin } from './recycle-bin.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createReadingFeed } from './reading-feed.mjs';
 import { createService } from './service.mjs';
 import { atomicWrite } from './atomic-write.mjs';
 import { fail, now } from './core.mjs';
@@ -34,12 +35,13 @@ async function readBinary(req) {
   for await (const chunk of req) { size += chunk.length; if (size > MAX_FILE_BYTES) fail('每个文件最多 50 MB（50,000,000 字节）。', 'TOO_LARGE', 413); chunks.push(chunk); }
   return Buffer.concat(chunks);
 }
-export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR || '.data'), vaultDir = process.env.LEARNING_VAULT_DIR ? path.resolve(process.env.LEARNING_VAULT_DIR) : undefined, scheduler = true, service: supplied, purgeToken = '' } = {}) {
+export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR || '.data'), vaultDir = process.env.LEARNING_VAULT_DIR ? path.resolve(process.env.LEARNING_VAULT_DIR) : undefined, scheduler = true, service: supplied, feedProviders, purgeToken = '' } = {}) {
   // Owner-held capability: never minted by session or stored in API-readable settings.
   // Missing configuration disables irreversible purge, including pending-file cleanup.
   if (typeof purgeToken !== 'string' || purgeToken !== '' && !/^[A-Za-z0-9_-]{43,128}$/.test(purgeToken)) throw new Error('LEARNING_PURGE_TOKEN must be an independent random token (43–128 URL-safe characters).');
   const service = supplied || createService({ dataDir, vaultDir });
   const mainService = service;
+  const readingFeed = createReadingFeed({ dataDir, service, providers: feedProviders });
   const onboarding = createOnboarding({ dataDir, mainService });
   const assistOnboarding = createOnboardingAssistant({ ai: mainService.ai, getState: onboarding.state, getSettings: mainService.settings });
   const tokenPath = path.join(dataDir,'mcp-token');
@@ -132,7 +134,8 @@ export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR
       if(!['GET','HEAD'].includes(method)&&!safeEqual(req.headers['x-csrf-token']||'',session.csrf))fail('请求缺少有效的操作凭据，请刷新页面。','CSRF_DENIED',403);
       const binaryUpload = /\/uploads$/.test(url.pathname) && method === 'POST';
       const restoreRequest = parts.length === 2 && parts[1] === 'restore' || parts.length === 4 && parts[1] === 'practice' && parts[3] === 'restore';
-      const body=['POST','PUT','DELETE'].includes(method) && !binaryUpload ?await readJSON(req, restoreRequest ? BACKUP_REQUEST_MAX_BYTES : undefined):{};
+      const body=['POST','PUT','DELETE'].includes(method) && !binaryUpload ?await readJSON(req, parts[1] === 'reading-feed' ? 1024 : restoreRequest ? BACKUP_REQUEST_MAX_BYTES : undefined):{};
+      if (parts[1] === 'reading-feed') return json(res, 200, await readingFeed(method, parts, body));
       if (parts[1] === 'capture-undo') {
         let result;
         if (parts.length === 2 && method === 'GET') result = mainService.chatgptUndo.list();
