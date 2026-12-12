@@ -1,91 +1,111 @@
 .reading-feed {
-  max-width: 900px;
+  --feed-teal: #16716a;
+  --feed-post: #226185;
+  --feed-paper: color-mix(in srgb, var(--canvas) 50%, white);
+  max-width: 1040px;
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
-.reading-feed .page-heading { margin-bottom: 24px; }
-.feed-toolbar, .feed-status, .feed-item header, .feed-item footer {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 16px;
+.dark .reading-feed {
+  --feed-teal: #8fccc1;
+  --feed-post: #8ec6e6;
+  --feed-paper: var(--soft);
 }
-.feed-toolbar { justify-content: space-between; }
-.feed-status, .feed-item header { font-size: 13px; color: var(--secondary); }
-.feed-status { margin-top: 16px; }
-.feed-error { color: var(--danger); }
-.feed-note { color: var(--secondary); font-size: 13px; margin-top: 5px; }
-.feed-list { margin-top: 22px; }
+.reading-feed .page-heading { margin-bottom: 15px; align-items: center; }
+.reading-feed .page-heading h1 { font-size: 29px; }
+.reading-feed .eyebrow { display:none; }
+.feed-toolbar, .feed-status, .feed-item header, .feed-item footer, .feed-related, .feed-day {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px;
+}
+.feed-toolbar {
+  position:sticky; top:0; z-index:3; padding-block:9px;
+  background:var(--canvas); border-bottom:1px solid var(--line);
+}
+.feed-item { scroll-margin-top: 68px; }
+.feed-avatar {
+  width:30px; height:30px; display:inline-grid; flex:none; place-items:center; border-radius:50%;
+  background:color-mix(in srgb, var(--feed-post) 13%, var(--canvas));
+  font-size:14px; color:var(--feed-post); font-weight:600;
+}
+.feed-status, .feed-item header, .feed-note, .feed-item footer, .feed-tail, .feed-day span {
+  font-size:13px; color:var(--secondary); line-height:1.6;
+}
+.feed-status { margin-top: 9px; gap: 6px 20px; }
+.feed-error { color:var(--danger); }
+.feed-note { margin: 3px 0 0; }
+.feed-list { margin: 0 0 15px; }
+.feed-day { font: 600 19px/1.6 var(--font-reading); margin: 27px 0 12px; }
+.feed-day span { font-weight: 400; }
 .feed-item {
-  border-top: 1px solid var(--line);
-  padding: 24px 0 18px;
+  display: grid;
+  grid-template-columns: 70px minmax(0,1fr);
+  position: relative;
+  padding-bottom: 12px;
+  --dot: var(--feed-teal);
 }
-.feed-item header { gap: 5px 12px; }
-.feed-via { font-weight: 600; color: var(--accent-ink); }
-.feed-item a { text-decoration: none; }
-.feed-item a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.feed-item h2 {
-  margin-top: 10px;
-  font: 600 21px/1.6 var(--font-editorial);
+.feed-x { --dot: var(--feed-post); }
+.feed-clock {
+  font: 500 13px/20px ui-monospace,Consolas,monospace;
+  color:var(--secondary); padding-top:16px; position:relative;
 }
-.feed-body, .feed-post {
-  white-space: pre-wrap;
-  line-height: 1.85;
-  margin-top: 9px;
+.feed-clock::before {
+  content:""; position:absolute; top:23px; right:14px; width:7px; height:7px; z-index:1;
+  border-radius:50%; background:var(--dot); box-shadow:0 0 0 5px var(--canvas);
 }
-.feed-body { color: var(--secondary); font-size: 15px; }
-.feed-post { font-size: 17px; }
-.feed-item .feed-expand {
-  color: var(--accent-ink);
-  font-size: 14px;
-  min-height: 32px;
-  padding-inline: 6px;
-  margin: 4px 0 0 -6px;
+.feed-item:has(+.feed-item) .feed-clock::after {
+  content:""; position:absolute; right:17px; top:27px; bottom:-38px; width:1px; background:var(--line);
 }
-.feed-reason {
-  border-left: 2px solid var(--line);
-  padding-inline: 13px;
-  font-size: 14px;
-  line-height: 1.8;
-  color: var(--secondary);
-  margin-top: 12px;
+.feed-copy {
+  min-width:0; background:var(--feed-paper); border:1px solid var(--line);
+  border-radius:14px; padding:15px 20px 8px; line-height:1.65;
 }
-.feed-reason b { font-weight: 500; margin-right: 10px; color: var(--ink); }
-.feed-item footer {
-  gap: 4px 6px;
-  margin: 14px -8px 0;
-  font-size: 14px;
+.feed-item header { min-height: 20px; gap: 5px 10px; }
+.feed-item header strong { font-weight: 600; color:var(--ink); font-size:14px; }
+.feed-item a { text-decoration:none; color:inherit; }
+.feed-item a:hover, .feed-related-link:hover { text-decoration:underline; text-underline-offset:3px; }
+.feed-item header .feed-via { color:var(--feed-teal); }
+.feed-category, .feed-score, .feed-x-label {
+  padding:1px 7px; font-size:12px; line-height:18px; border-radius:6px;
+  background:color-mix(in srgb,var(--dot) 8%,transparent);
+  color:var(--dot); font-weight:500; white-space:nowrap;
 }
-.feed-item footer > :is(a, button) { padding: 8px; }
-.feed-item footer > :last-child { margin-left: auto; }
-.feed-item .feed-save, .feed-item .feed-saved {
-  color: var(--accent-ink);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--soft);
-}
-.feed-item .feed-save svg { width: 15px; height: 15px; }
-@media (max-width: 600px) {
-  .reading-feed .page-heading { gap: 10px; margin-bottom: 16px; }
-  .feed-toolbar { gap: 5px; }
-  .feed-toolbar .segmented, .feed-toolbar .text-button { padding-inline: 4px; }
-  .feed-toolbar .segmented button { padding-inline: 8px; }
-  .feed-status { gap: 4px 12px; font-size: 12px; }
-  .feed-item { padding: 18px 0 14px; }
-  .feed-item h2 { font-size: 18px; }
-  .feed-post { font-size: 16px; }
-  .feed-item footer { column-gap: 1px; }
-  .feed-item footer > :is(a, button) { font-size: 13px; min-height: 40px; }
-}
-.feed-related {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-top: 10px;
-  font-size: 14px;
-  color: var(--secondary);
-}
+.feed-score, .feed-x-label { margin-left:auto; }
+.feed-score b { font-weight:650; margin-left:3px; font-variant-numeric:tabular-nums; }
+.feed-x-label { font-size:13px; font-weight:700; }
+.feed-item h3 { margin:8px 0 0; font: 600 18px/1.55 var(--font-reading); text-wrap:pretty; }
+.feed-body, .feed-post, .feed-item blockquote { white-space:pre-wrap; margin:6px 0 0; }
+.feed-body { color:var(--secondary); font-size:15px; }
+.feed-post { font-size:16px; line-height:1.7; }
+.feed-item blockquote { font-size:14px; padding:10px 14px; border:1px solid var(--line); border-radius:10px; color:var(--secondary); }
+.feed-item .feed-media { display:inline-block; font-size:14px; margin-top:8px; color:var(--dot); }
+.feed-metrics { font-size:13px; color:var(--secondary); margin:9px 0 0; }
+.feed-item .feed-expand { color:var(--dot); font-size:14px; min-height:32px; padding-inline:6px; margin:2px 0 0 -6px; }
+.feed-reason { border-top:1px dashed var(--line); font-size:14px; line-height:1.75; color:var(--feed-teal); padding-top:9px; margin:12px 0 0; }
+.feed-reason b { font-weight:600; margin-right:10px; }
+.feed-related { gap:2px 8px; color:var(--secondary); font-size:13px; margin-top:9px; }
 .feed-related-link { text-align:left; color:var(--accent-ink); overflow-wrap:anywhere; }
-.feed-related-link:hover { text-decoration:underline; }
+.feed-item footer { gap:4px 10px; margin:8px -7px 0; }
+.feed-item footer > :is(a,button) { padding:6px 7px; font-size:14px; min-height:36px; }
+.feed-item footer > :last-child { margin-left:auto; color:var(--secondary); }
+.feed-item .feed-save, .feed-item .feed-saved { color:var(--accent-ink); display:inline-flex; align-items:center; gap:4px; font-weight:500; }
+.feed-item .feed-save svg { width:15px; height:15px; }
+.feed-tail { display:grid; justify-items:center; padding:10px 0 28px; gap:6px; text-align:center; }
+.feed-tail .page-loading { min-height:0; padding:10px; }
+@media (max-width:760px) {
+  .reading-feed .page-heading { margin-bottom:10px; gap:8px; }
+  .reading-feed .page-heading h1 { font-size:24px; }
+  .feed-toolbar { padding-block: 6px; }
+  .feed-status { gap:3px 12px; font-size:12px; }
+  .feed-note { font-size:12px; }
+  .feed-day { margin:18px 0 0; font-size:18px; }
+  .feed-item { display:block; border-bottom:1px solid var(--line); padding:0; }
+  .feed-clock { position:absolute; right:0; top:14px; padding:0; font-size:12px; }
+  .feed-clock::before,.feed-item:has(+.feed-item) .feed-clock::after { display:none; }
+  .feed-copy { background:none; padding:14px 0 8px; border:0; }
+  .feed-item header { padding-right:50px; gap:4px 8px; }
+  .feed-score,.feed-x-label { margin-left:0; }
+  .feed-item h3 { font-size:17px; }
+  .feed-item footer { gap:3px; }
+  .feed-item footer > :is(a,button) { font-size:13px; min-height:42px; }
+  .feed-reason { margin-top:9px; padding-top:7px; }
+}

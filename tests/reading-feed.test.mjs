@@ -31,7 +31,7 @@ async function fixture(t, feedProviders) {
 const item = { id: '12', title: '合成动态', body: '原文', url: 'https://example.org/post', author: '测试作者', publishedAt: '2026-01-01T00:00:00Z' };
 
 test('关注动态只允许正式会话按指定来源主动刷新，练习库无法读取或写入', async t => {
-  const read = t.mock.fn(async () => [item]);
+  const read = t.mock.fn(async () => ({items:[item], nextCursor:''}));
   const { app, call, cookie } = await fixture(t, { aihot: read, x: read });
   const route = 'reading-feed/refresh';
   await call('reading-feed', undefined, 401, {});
@@ -57,10 +57,10 @@ test('两来源同号独立去重，失败保留旧内容，隐藏和人工改�
   const sourceUrl = 'https://aihot.news/items/12';
   let failX = false, revision = 0;
   const { app, call } = await fixture(t, {
-    aihot: async () => [{ ...item, sourceUrl, body: '摘要 ' + (++revision) }],
+    aihot: async () => ({items:[{ ...item, sourceUrl, body: '摘要 ' + (++revision) }],nextCursor:''}),
     x: async () => {
       if (failX) throw new Error('synthetic internal details');
-      return [item, item];
+      return { items:[item, item], nextCursor:'' };
     },
   });
   const { store } = app.service;
@@ -97,4 +97,75 @@ test('两来源同号独立去重，失败保留旧内容，隐藏和人工改�
   assert.equal(store.list().length, 1);
   assert.deepEqual(store.records('jobs'), []);
   assert.deepEqual(store.records('calls'), []);
+});
+
+
+test('连续读取沿用本地位置，跳过全重叠页，深处仍能保存或隐藏，真实到尾时停止', async t => {
+  const calls = [];
+  const page = start => Array.from({length:30},(_,i) => ({
+    ...item,id:String(start+i),title:'第'+(start+i)+'条',url:'https://example.org/'+(start+i)
+  }));
+  const {call, app} = await fixture(t,{aihot:async cursor=>{
+    calls.push(cursor);
+    if(!cursor)return {items:page(0), nextCursor:'private-0'};
+    const start=Number(cursor.slice(8));
+    return {items:page(start), nextCursor:start<120?'private-'+(start+30):''};
+  }});
+  const initial = await call('reading-feed/refresh',{source:'aihot'});
+  const more = (cursor,status) => call('reading-feed/more',{source:'aihot',cursor},status);
+  assert.equal(initial.items.length,30);
+  const first = initial.sources.aihot.cursor;
+  assert.ok(first && !JSON.stringify(initial).includes('private-'));
+  assert.equal((await more('private-0',409)).code,'FEED_CURSOR');
+  assert.equal((await more('https://example.org',409)).code,'FEED_CURSOR');
+  assert.deepEqual(calls,['']);
+  const next = await more(first);
+  assert.deepEqual(calls,['','private-0','private-30']);
+  assert.equal(next.items.length,30);
+  await more(first,409);
+  const unique = new Set(initial.items.concat(next.items).map(x=>x.id));
+  let state = next.sources.aihot;
+  while (state.hasMore && calls.length < 8) {
+    const batch = await more(state.cursor);
+    for(const row of batch.items) {
+      assert.ok(!unique.has(row.id)); unique.add(row.id);
+    }
+    state = batch.sources.aihot;
+  }
+  assert.equal(unique.size,150);
+  assert.equal(state.hasMore,false);
+  await more(state.cursor,409);
+  const saved = await call('reading-feed/save',{id:'aihot-145'});
+  assert.equal(app.service.store.read(saved.noteId).title,'第145条');
+  await call('reading-feed/hide',{id:'aihot-140'});
+  const back = await call('reading-feed');
+  assert.equal(back.items.length,149);
+  assert.ok(!back.items.some(x=>x.id==='aihot-140'));
+  assert.equal(back.items.find(x=>x.id==='aihot-145').savedId,saved.noteId);
+});
+
+test('续页错误保留当前位置，重试时不吞掉用户刚隐藏的内容，旧位置不能操作别的来源', async t => {
+  const started = Promise.withResolvers(), response = Promise.withResolvers();
+  let firstAttempt = true;
+  const {call,app} = await fixture(t,{x:async cursor=>{
+    if (!cursor) return {items:[item],nextCursor:'private'};
+    if(firstAttempt) {firstAttempt=false;throw Error('内部详情');}
+    started.resolve();return response.promise;
+  }});
+  const initial=await call('reading-feed/refresh',{source:'x'});
+  const cursor = initial.sources.x.cursor;
+  await call('reading-feed/more',{source:'aihot',cursor},409);
+  const more=()=>call('reading-feed/more',{source:'x',cursor});
+  const failed=await more();
+  assert.equal(failed.sources.x.cursor,cursor);
+  assert.ok(failed.sources.x.error && !failed.sources.x.error.includes('内部详情'));
+  const loading=more();
+  await started.promise;
+  await call('reading-feed/hide',{id:'x-12'});
+  response.resolve({items:[item,{...item,id:'13',quoteText:'引用材料'}],nextCursor:''});
+  const page=await loading;
+  assert.deepEqual(page.items.map(row=>row.id),['x-13']);
+  assert.deepEqual((await call('reading-feed')).items.map(row=>row.id),['x-13']);
+  const {noteId}=await call('reading-feed/save',{id:'x-13'});
+  assert.match(app.service.store.read(noteId).body,/> 引用材料/);
 });

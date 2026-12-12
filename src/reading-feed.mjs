@@ -3,11 +3,23 @@ import path from 'node:path';
 import { fail, hash, now } from './core.mjs';
 import { atomicWrite } from './atomic-write.mjs';
 import { fetchAihot } from './aihot-feed.mjs';
-import { fetchFollowing } from './x-following.mjs';
+import { createFollowingReader } from './x-following.mjs';
 
-const readers = { aihot: fetchAihot, x: fetchFollowing };
-const recentFirst = (a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0);
-const cacheSize = 100;
+const sourceNames = ['aihot', 'x'];
+const time = item => Date.parse(item.discoveredAt || item.publishedAt) || 0;
+const recentFirst = (a, b) => time(b) - time(a);
+const recentCache = 100;
+
+// Only the cache knows the upstream cursor. An older page or another browser
+// cannot turn a continuation into an arbitrary request.
+function position(source, state) {
+  return state.lastSuccessAt && state.nextCursor !== ''
+    ? hash([source, state.lastSuccessAt, state.nextCursor || 'initial'].join(':')) : '';
+}
+
+function expired() {
+  fail('内容已更新，请从最新位置重新浏览。', 'FEED_CURSOR', 409);
+}
 
 function readChannel(file) {
   if (!fs.existsSync(file)) return { lastSuccessAt: '', items: [], hidden: [] };
@@ -21,16 +33,21 @@ function publicError(error, source) {
   return source === 'x' ? '暂时无法读取 X 动态，请稍后再试。' : '暂时无法读取 AIHOT，请稍后再试。';
 }
 
-export function createReadingFeed({ dataDir, service, providers = readers }) {
+export function createReadingFeed({ dataDir, service, providers = { aihot:fetchAihot, x:createFollowingReader() } }) {
   const pending = new Map();
   const errors = new Map();
   const directory = () => path.join(dataDir, 'reading-feed', hash(service.store.vaultDir));
+  function view(source, file, state) {
+    const cursor = position(source, state);
+    return {lastSuccessAt: state.lastSuccessAt, error: errors.get(file) || '', cursor, hasMore: !!cursor};
+  }
+
   function list() {
     const items = [], sources = {};
-    for (const source of Object.keys(readers)) {
+    for (const source of sourceNames) {
       const file = path.join(directory(), source + '.json');
       const state = readChannel(file);
-      sources[source] = { lastSuccessAt: state.lastSuccessAt, error: errors.get(file) || '' };
+      sources[source] = view(source, file, state);
       for (const item of state.items) {
         if (item.savedId && !service.store.row(item.savedId)) delete item.savedId;
         items.push(item);
@@ -39,32 +56,56 @@ export function createReadingFeed({ dataDir, service, providers = readers }) {
     return { sources, items: items.sort(recentFirst) };
   }
 
-  async function refresh(source, file) {
-    let incoming;
+  async function load(source, file, more, prior) {
+    let cursor = more ? prior.nextCursor || '' : '';
+    const visible = new Set(prior.items.map(row => row.id));
+    const hidden = new Set(prior.hidden);
+    const incoming = new Map();
     try {
-      incoming = await providers[source]();
+      // The first request from a pre-pagination cache, or a page that was
+      // entirely hidden, can overlap. Advance only while we have no new rows.
+      for (let n = 0; n < 4; n++) {
+        const page = await providers[source](cursor);
+        for (const entry of page.items) {
+          const id = source + '-' + entry.id;
+          if (!hidden.has(id)) incoming.set(id, { ...entry, id, source });
+        }
+        if (page.nextCursor && page.nextCursor === cursor) expired();
+        cursor = page.nextCursor;
+        if (!more || !cursor || [...incoming.keys()].some(id => !visible.has(id))) break;
+      }
     } catch (error) {
+      if (['FEED_CURSOR','AIHOT_CURSOR','X_CURSOR'].includes(error?.code)) expired();
       errors.set(file, publicError(error, source));
-      return;
+      return [];
     }
-    // Re-read after the network wait so dismissals and saves made in the meantime win.
+
+    // Re-read after awaiting the source: saves and dismissals win over late replies.
     const state = readChannel(file);
-    const hidden = new Set(state.hidden);
     const rows = new Map(state.items.map(item => [item.id, item]));
-    for (const entry of incoming) {
-      const id = source + '-' + entry.id;
-      if (hidden.has(id)) continue;
-      rows.set(id, { ...entry, id, source, savedId: rows.get(id)?.savedId });
+    const added = [];
+    for (const entry of incoming.values()) {
+      if (state.hidden.includes(entry.id)) continue;
+      const existing = rows.get(entry.id);
+      if (!existing) added.push(entry);
+      rows.set(entry.id, { ...entry, savedId: existing?.savedId });
     }
-    state.items = [...rows.values()].sort(recentFirst).slice(0, cacheSize);
-    state.lastSuccessAt = now();
+    state.items = [...rows.values()].sort(recentFirst);
+    if (!more) {
+      // Retain the active scrollback (including items that the user could
+      // still save) until a new refresh starts a fresh reading session.
+      state.items = state.items.slice(0, recentCache);
+      state.lastSuccessAt = now();
+    }
+    state.nextCursor = cursor;
     atomicWrite(file, JSON.stringify(state));
     errors.delete(file);
+    return added;
   }
 
   function change(action, id) {
     const source = typeof id === 'string' && id.split('-')[0];
-    if (!Object.hasOwn(readers, source)) fail('请选择一条动态。');
+    if (!sourceNames.includes(source)) fail('请选择一条动态。');
     const file = path.join(directory(), source + '.json');
     const state = readChannel(file);
     const item = state.items.find(entry => entry.id === id);
@@ -85,7 +126,8 @@ export function createReadingFeed({ dataDir, service, providers = readers }) {
         platform: source === 'x' ? 'X' : 'AIHOT', author: item.author, url: item.url,
         date: item.publishedAt, locator: item.sourceUrl || item.url, acquiredAt: now()
       };
-      const body = [item.body || item.title, item.url, item.sourceUrl !== item.url && item.sourceUrl].filter(Boolean).join('\n\n');
+      const quote = item.quoteText && '> ' + item.quoteText.split('\n').join('\n> ');
+      const body = [item.body || item.title, quote, item.url, item.sourceUrl !== item.url && item.sourceUrl].filter(Boolean).join('\n\n');
       const note = store.create({
         kind: 'source', title: item.title, body, exclusive: true,
         meta: { ...origin, origins: [origin], privacy: 'local', stage: 'reference', readingFeedId: id,
@@ -97,17 +139,35 @@ export function createReadingFeed({ dataDir, service, providers = readers }) {
     return { noteId: item.savedId };
   }
 
-  return async function route(method, parts, body) {
+  async function route(method, parts, body) {
     if (parts.length === 2 && method === 'GET') return list();
     if (parts.length !== 3 || method !== 'POST') fail('动态接口不存在。', 'NOT_FOUND', 404);
     const action = parts[2];
     if (action === 'save' || action === 'hide') return change(action, body?.id);
-    if (action !== 'refresh') fail('动态接口不存在。', 'NOT_FOUND', 404);
+    if (action !== 'refresh' && action !== 'more') fail('动态接口不存在。', 'NOT_FOUND', 404);
     const source = body?.source;
-    if (typeof source !== 'string' || !Object.hasOwn(readers, source)) fail('请选择 AIHOT 或 X。');
+    if (!sourceNames.includes(source)) fail('请选择 AIHOT 或 X。');
     const file = path.join(directory(), source + '.json');
-    if (!pending.has(file)) pending.set(file, refresh(source, file).finally(() => pending.delete(file)));
-    await pending.get(file);
-    return list();
+    const more = action === 'more';
+    const prior = readChannel(file);
+    if (more && (!body.cursor || body.cursor !== position(source, prior))) expired();
+    const key = more ? body.cursor : 'refresh';
+    let request = pending.get(source);
+    if (request && (request.file !== file || request.key !== key)) expired();
+    if (!request) {
+      const result = load(source, file, more, prior).finally(() => pending.delete(source));
+      request = {file, key, result};
+      pending.set(source, request);
+    }
+    const items = await request.result;
+    if (file !== path.join(directory(), source + '.json')) expired();
+    if (!more) return list();
+    const current = readChannel(file);
+    return { items, sources: { [source]:view(source, file, current) } };
+  }
+  route.close = async () => {
+    await Promise.allSettled([...pending.values()].map(req => req.result));
+    await providers.x?.close?.();
   };
+  return route;
 }

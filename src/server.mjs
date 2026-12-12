@@ -303,7 +303,7 @@ export function createApp({ dataDir = path.resolve(process.env.LEARNING_DATA_DIR
   server.requestTimeout=60000;server.headersTimeout=15000;
   let practiceTimer;
   server.on('listening',()=>{if(scheduler){const tick=async()=>{if(busyTick)return;busyTick=true;try{await service.tick();}catch(error){console.error('后台任务暂时失败：',error.code||'ERROR');}finally{busyTick=false;}};timer=setInterval(tick,3000);timer.unref();tick();practiceTimer=setInterval(()=>{onboarding.pump().catch(error=>console.error('练习任务暂时失败：',error.code||'ERROR'));},1000);practiceTimer.unref();}});
-  return {server,service,onboarding,async close(){clearInterval(timer);clearInterval(practiceTimer);await assistOnboarding.close();await new Promise(resolve=>server.close(resolve));await onboarding.close();await service.close();}};
+  return {server,service,onboarding,async close(){clearInterval(timer);clearInterval(practiceTimer);await assistOnboarding.close();await new Promise(resolve=>server.close(resolve));await readingFeed.close();await onboarding.close();await service.close();}};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
   const app=createApp({purgeToken:process.env.LEARNING_PURGE_TOKEN||''});const port=Number(process.env.PORT||4318);

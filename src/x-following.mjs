@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { fail } from './core.mjs';
+import { fail, hash } from './core.mjs';
 
 const run = promisify(execFile);
 const home = 'https://x.com/home';
@@ -42,27 +42,47 @@ async function createSession() {
   };
 }
 
-// The browser returns public-facing fields from rendered posts only. Do not
-// inspect cookies, network responses, account settings or page state stores.
+// Read rendered profile link only to reject a different account on resume.
+// It stays local and is never used as a navigation destination.
+function currentTab() {
+  if (location.href !== 'https://x.com/home') return null;
+  return {
+    tab: document.querySelector('main [role="tab"][aria-selected="true"]')?.innerText.trim(),
+    profile: document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.pathname,
+  };
+}
+
 function visiblePosts() {
-  const tab = document.querySelector('main [role="tab"][aria-selected="true"]');
   const rows = [];
-  if (location.origin !== 'https://x.com' || location.pathname !== '/home') return null;
   for (const post of document.querySelectorAll('main article[data-testid="tweet"]')) {
     if (!post.getClientRects().length || post.closest('[data-testid="placementTracking"]') ||
         post.querySelector('[data-testid="socialContext"]')) continue;
-    const time = post.querySelector('time');
-    const link = time?.closest('a');
-    if (!link || !link.closest('[data-testid="User-Name"]')) continue;
     const own = selector => [...post.querySelectorAll(selector)].find(el =>
       !el.closest('[data-testid="nestedQuotePreview"],[role="link"]'));
+    const stamp = [...post.querySelectorAll('time')].find(el => !el.closest('[data-testid="nestedQuotePreview"]'));
+    const name = stamp?.closest('[data-testid="User-Name"]');
+    const link = stamp?.closest('a');
+    if (!link || !name) continue;
     const body = own('[data-testid="tweetText"]');
-    const media = post.querySelector('[data-testid="tweetPhoto"],[data-testid="videoPlayer"],[data-testid="nestedQuotePreview"]');
-    if (!body && !media) continue;
-    rows.push({ url: link.href, publishedAt: time.dateTime, body: body?.innerText?.trim().slice(0, 6000) || '' });
+    const quote = post.querySelector('[data-testid="nestedQuotePreview"],[role="link"] [data-testid="tweetText"]');
+    // Photos can live inside links, including on posts with no text.
+    const mediaKind = quote ? 'quote' : post.querySelector('[data-testid="videoPlayer"]') ? 'video' :
+      post.querySelector('[data-testid="tweetPhoto"]') ? 'image' : '';
+    if (!body && !mediaKind) continue;
+    const count = selector => own(selector)?.innerText?.trim().slice(0, 20) || '';
+    rows.push({
+      url: link.href, publishedAt: stamp.dateTime,
+      displayName: name.querySelector('[dir="ltr"],[dir="auto"]')?.innerText?.trim().slice(0, 100),
+      body: body?.innerText?.trim().slice(0, 6000) || '', mediaKind,
+      quoteText: quote?.innerText?.trim().slice(0, 1500) || '',
+      replyCount: count('[data-testid="reply"]'), repostCount: count('[data-testid="retweet"],[data-testid="unretweet"]'),
+      likeCount: count('[data-testid="like"],[data-testid="unlike"]'),
+    });
   }
-  return { tab: tab?.innerText.trim(), rows };
+  return rows;
 }
+
+const shortText = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 
 export function parseFollowing(view) {
   if (!following.test(view?.tab) || !Array.isArray(view.rows)) fail(unavailable, 'X_TAB');
@@ -71,80 +91,166 @@ export function parseFollowing(view) {
     const match = /^https:\/\/x\.com\/([a-zA-Z0-9_]{1,15})\/status\/(\d{1,22})$/.exec(row?.url);
     if (!match || typeof row.body !== 'string' || !Number.isFinite(Date.parse(row.publishedAt))) continue;
     const [, name, id] = match;
-    const body = row.body.trim().slice(0, 6000);
+    const body = shortText(row.body, 6000);
     const chars = Array.from(body.replace(/\s+/g, ' '));
+    const mediaKind = ['image', 'video', 'quote'].includes(row.mediaKind) ? row.mediaKind : '';
     items.set(id, {
       id, url: row.url, author: '@' + name, publishedAt: new Date(row.publishedAt).toISOString(),
       title: chars.length ? chars.slice(0, 66).join('') + (chars.length > 66 ? '…' : '') : '媒体帖',
-      body
+      body, displayName: shortText(row.displayName, 100), mediaKind,
+      quoteText: mediaKind === 'quote' ? shortText(row.quoteText, 1500) : '',
+      replyCount: shortText(row.replyCount, 20), repostCount: shortText(row.repostCount, 20), likeCount: shortText(row.likeCount, 20),
     });
   }
   return [...items.values()];
 }
 
-// Pointer-based scrolling can time out in a minimized Chrome window. Touch
-// only these timeline controls in our own background tab, without taking focus.
+// Scroll only our own background tab, checking the timeline before and after.
 async function morePosts() {
-  if (location.href !== 'https://x.com/home') return false;
   const root = document.querySelector('main');
   const stamps = () => [...root.querySelectorAll('article time')].map(t => t.dateTime);
-  const before = new Set(stamps());
+  const before = new Set(stamps()), top = scrollY;
   return new Promise(resolve => {
     const finish = moved => { observer.disconnect(); clearTimeout(timer); resolve(moved); };
     const observer = new MutationObserver(() => {
       if (stamps().some(t => !before.has(t))) finish(true);
     });
-    const timer = setTimeout(() => finish(false), 1800);
+    const timer = setTimeout(() => finish(scrollY > top), 1500);
     observer.observe(root, { childList: true, subtree: true });
-    window.scrollBy(0, Math.max(innerHeight, 1100));
+    window.scrollBy(0, Math.max(innerHeight, 1000));
   });
 }
 
-const choose = pattern => `(() => {
+function chooseTab(pattern) {
   if (location.href !== 'https://x.com/home') return false;
-  const tab = [...document.querySelectorAll('main [role="tab"]')]
-    .find(node => ${pattern}.test(node.innerText.trim()));
-  if (!tab || !tab.getClientRects().length) return false;
+  const tab = [...document.querySelectorAll('main [role="tab"]')].find(node => pattern.test(node.innerText.trim()));
+  if (!tab?.getClientRects().length) return false;
   if (tab.getAttribute('aria-selected') !== 'true') tab.click();
   return true;
-})()`;
-const selection = 'document.querySelector(\'main [role="tab"][aria-selected="true"]\')?.innerText.trim()';
-const ready = String(following) + '.test(' + selection + ') && !!document.querySelector(\'main article[data-testid="tweet"] time\')';
+}
 
-export async function fetchFollowing(command = null) {
-  command ??= await createSession();
-  let changed = false;
+const selection = '(' + currentTab + ')()';
+const choose = pattern => '(' + chooseTab + ')(' + pattern + ')';
+const ready = String(following) + '.test(' + selection + '?.tab) && !!document.querySelector(\'main article[data-testid="tweet"] time\')';
+
+// Scripts contain only constants, never browser-provided IDs or request values.
+const screen = advance => '(async () => {' +
+  'const before = ' + selection + '; if (!' + following + '.test(before?.tab)) return before;' +
+  'const moved = ' + (advance ? 'await (' + morePosts + ')()' : 'true') + ';' +
+  'const after = ' + selection + '; if (!' + following + '.test(after?.tab)) return after;' +
+  'return {...after, moved, rows: (' + visiblePosts + ')()}; })()';
+
+function invalidCursor() {
+  fail('未能在 X 关注时间线中找到上次的位置，请刷新后重试。', 'X_CURSOR', 409);
+}
+function account(view) {
+  if (!/^\/[A-Za-z0-9_]{1,15}$/.test(view?.profile)) fail(unavailable, 'X_ACCOUNT');
+  return hash(view.profile.toLowerCase()).slice(0, 16);
+}
+function checkAccount(view, expected) {
+  const actual = account(view);
+  if (expected && expected !== actual) fail('X 账号发生变化，已暂停读取。请切回先前的账号。', 'X_ACCOUNT', 409);
+  return actual;
+}
+async function evaluate(command, script) {
+  const page = await command('eval', script);
+  if (page?.origin !== home || !page.result) fail(unavailable, 'X_PAGE');
+  return page.result;
+}
+
+async function start(session, expected) {
+  const { command } = session;
+  await command('open', '--new-tab', home);
+  await command('wait', 'main [role="tab"][aria-selected="true"]');
+  const selected = await evaluate(command, selection);
+  session.owner = checkAccount(selected, expected);
+  if (!following.test(selected.tab)) {
+    if (!recommended.test(selected.tab)) fail(unavailable, 'X_TAB');
+    session.changed = true;
+    await evaluate(command, choose(following));
+  }
+  await command('wait', '--fn', ready);
+}
+async function release({ command, changed, owner }) {
   try {
-    await command('open', '--new-tab', home);
-    await command('wait', 'main [role="tab"][aria-selected="true"]');
-    const selected = await command('eval', selection);
-    if (selected?.origin !== home) fail(unavailable, 'X_PAGE');
-    if (!following.test(selected.result)) {
-      if (!recommended.test(selected.result)) fail(unavailable, 'X_TAB');
-      const change = await command('eval', choose(following));
-      if (!change?.result) fail(unavailable, 'X_TAB');
-      changed = true;
+    if (changed) {
+      const view = await evaluate(command, selection);
+      if (following.test(view.tab) && account(view) === owner) await evaluate(command, choose(recommended));
     }
-    const posts = new Map();
-    for (let i = 0; i < 3; i++) {
-      await command('wait', '--fn', ready);
-      const page = await command('eval', '(' + visiblePosts.toString() + ')()');
-      if (page?.origin !== home) fail(unavailable, 'X_PAGE');
-      const before = posts.size;
-      for (const item of parseFollowing(page.result)) posts.set(item.id, item);
-      if (i === 2 || posts.size >= 20 || (i && posts.size === before)) break;
-      const moved = await command('eval', '(' + morePosts.toString() + ')()');
-      if (!moved.result) break;
-    }
-    if (!posts.size) fail('暂时没能读到关注账户的帖子，已保留上次内容。请稍后再试。', 'X_EMPTY');
-    return [...posts.values()].slice(0,20);
   } finally {
+    await command('done');
+  }
+}
+
+const pageSize = 10;
+const cursorPattern = /^x1\.([0-9a-f]{16})\.(\d{1,22})$/;
+
+// A cursor names the last returned post, not a URL or an X API token. On a
+// fresh tab we must find that exact post before returning anything older.
+async function nextPage(session, anchor) {
+  const { command, seen, buffer } = session;
+  const deadline = Date.now() + 20_000;
+  let end = false;
+  const limit = anchor ? 18 : 8;
+  for (let i = 0; i < limit && Date.now() < deadline; i++) {
+    const view = await evaluate(command, screen(i > 0));
+    if (!following.test(view.tab)) fail(unavailable, 'X_TAB');
+    checkAccount(view, session.owner);
+    for (const item of parseFollowing(view)) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      if (!anchor) buffer.push(item);
+      else if (item.id === anchor) anchor = '';
+    }
+    if (!view.moved) { end = true; break; }
+    if (buffer.length > pageSize) break;
+  }
+  if (anchor) invalidCursor();
+  if (!buffer.length && (!end || !session.cursor)) {
+    fail('本轮未读到新的关注帖子，已保留原有内容。请稍后刷新。', 'X_EMPTY');
+  }
+  const items = buffer.splice(0, pageSize);
+  const nextCursor = end && !buffer.length ? '' : 'x1.' + session.owner + '.' + items.at(-1).id;
+  session.cursor = nextCursor;
+  return { items, nextCursor };
+}
+
+export function createFollowingReader({ openSession = createSession, idleMs = 18_000 } = {}) {
+  let current, owner, timer, closing;
+  function close() {
+    clearTimeout(timer);
+    if (current) {
+      closing = release(current).finally(() => { closing = undefined; });
+      current = undefined;
+    }
+    return closing;
+  }
+  async function read(cursor = '') {
+    const match = typeof cursor === 'string' && cursorPattern.exec(cursor);
+    if (cursor !== '' && !match) invalidCursor();
+    if (cursor && owner && owner !== match[1]) invalidCursor();
+    clearTimeout(timer);
+    if (closing) await closing;
+    if (current && (!cursor || current.cursor !== cursor)) await close();
     try {
-      if (changed) {
-        await command('eval', choose(recommended));
+      let anchor = '';
+      if (!current) {
+        current = { command: await openSession(), seen: new Set(), buffer: [], cursor };
+        await start(current, owner || match?.[1]);
+        owner = current.owner;
+        anchor = match?.[2] || '';
       }
-    } finally {
-      await command('done');
+      const result = await nextPage(current, anchor);
+      if (result.nextCursor) {
+        timer = setTimeout(() => close()?.catch(() => console.error('X 后台标签页清理失败。')), idleMs);
+        timer.unref();
+      } else await close();
+      return result;
+    } catch (error) {
+      await close();
+      throw error;
     }
   }
+  read.close = close;
+  return read;
 }
